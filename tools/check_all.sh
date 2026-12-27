@@ -27,13 +27,18 @@ fetch_standards() {
 	pinned_sync --fetch
 }
 
-scan_files() {
-	local file result=0
+scan_files() (
+	local file result=0 list
+	list=$(mktemp) || exit 1
+	trap 'rm -f -- "$list"' EXIT
+	project_files '*' >"$list" || {
+		echo "Cannot enumerate project files" >&2; exit 1
+	}
 	while IFS= read -r -d '' file; do
 		gitleaks dir "$@" -- "$file" || result=1
-	done < <(project_files '*')
-	return "$result"
-}
+	done <"$list"
+	exit "$result"
+)
 
 common_checks() (
 	# shellcheck source=/dev/null
@@ -48,6 +53,11 @@ common_checks() (
 	step "Bandit version" require_tool bandit exact "$EXACT_BANDIT"
 	step "Gitleaks version" require_tool gitleaks min "$MIN_GITLEAKS" version
 	step "OSV version" require_tool osv-scanner min "$MIN_OSV_SCANNER"
+	step "Zizmor version" require_tool zizmor exact "$EXACT_ZIZMOR"
+	step "Scanner ignores link an issue" python3 "$security/check_ignores.py"
+	if [[ -d .github/workflows ]]; then
+		step "GitHub Actions" zizmor --offline --quiet .github/workflows
+	fi
 	lint_tooling
 	step "Launcher format" shfmt --diff bin/icloud-hme
 	step "ShellCheck" on_files shellcheck -- "${scripts[@]}"
