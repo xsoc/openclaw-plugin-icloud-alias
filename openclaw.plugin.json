@@ -1,0 +1,40 @@
+{
+  "id": "icloud-alias",
+  "name": "iCloud Private Email Alias",
+  "description": "Create and list iCloud+ Hide My Email private email aliases using the user's iCloud account (reverse-engineered iCloud web API via pyicloud).",
+  "version": "0.1.0",
+  "configSchema": {
+    "type": "object",
+    "properties": {
+      "appleId": {
+        "type": "string",
+        "description": "Apple ID email address for the iCloud account."
+      },
+      "password": {
+        "type": "string",
+        "description": "Apple ID password. Only needed to establish or renew the trusted session; may be removed after sign-in succeeds."
+      },
+      "chinaMainland": {
+        "type": "boolean",
+        "description": "Use the China mainland iCloud endpoints (default false)."
+      }
+    }
+  },
+  "activation": {
+    "onStartup": true
+  },
+  "uiHints": {
+    "password": {
+      "label": "Apple ID password",
+      "sensitive": true
+    }
+  },
+  "contracts": {
+    "tools": [
+      "icloud_alias_create",
+      "icloud_alias_list",
+      "icloud_alias_status",
+      "icloud_alias_delete"
+    ]
+  }
+}
