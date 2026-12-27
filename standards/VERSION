@@ -1,0 +1,6 @@
+source: https://github.com/xsoc/shared-standards
+family: common
+tag: v1.2.0
+commit: e8eb0f5805719a73f4eb686a89b06102cca2057b
+copy: fetched
+manifest: 52e6592e37ad25e77144809aace1ef8250685bcd5637692310a21dfc68cb4d52
