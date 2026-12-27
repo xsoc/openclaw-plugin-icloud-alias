@@ -1,8 +1,8 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
-import { Type } from "typebox";
-import { defineToolPlugin } from "openclaw/plugin-sdk/tool-plugin";
+import { Type, type TSchema } from "typebox";
+import { defineToolPlugin, type ToolPluginToolDefinition, type DefineToolPluginOptions } from "openclaw/plugin-sdk/tool-plugin";
 
 const pluginRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const helper = path.join(pluginRoot, "bin", "icloud-hme");
@@ -12,6 +12,11 @@ type AliasConfig = {
   password?: string;
   chinaMainland?: boolean;
 };
+
+// Require the explicit opt-out even on SDK versions predating workspace access.
+type AliasTool = <Schema extends TSchema>(
+  definition: ToolPluginToolDefinition<AliasConfig, Schema> & { workspaceAccess: false },
+) => ReturnType<Parameters<DefineToolPluginOptions["tools"]>[0]>;
 
 type HelperResult = Record<string, unknown> & { status?: string; error?: string };
 
@@ -231,7 +236,7 @@ export default defineToolPlugin({
       Type.Boolean({ description: "Use the China mainland iCloud endpoints (default false)." }),
     ),
   }),
-  tools: (tool) => [
+  tools: (tool: AliasTool) => [
     tool({
       name: "icloud_alias_create",
       label: "Create iCloud Private Email Alias",
