@@ -35,8 +35,13 @@ PIP
     expect(result.status, result.stderr).toBe(0);
     const args = readFileSync(join(sandbox, "pip.args"), "utf8").split("\0");
     const requirements = join(plugin, "requirements.txt");
-    expect(args).toEqual(["install", "--quiet", "--disable-pip-version-check", "-r", requirements, ""]);
-    expect(readFileSync(requirements, "utf8").trim()).toBe("pyicloud==2026.12.4");
+    expect(args).toEqual(["install", "--quiet", "--disable-pip-version-check", "--require-hashes", "--only-binary=:all:", "-r", requirements, ""]);
+    const pins = readFileSync(requirements, "utf8").replace(/\\\n\s*/g, " ").trim().split("\n");
+    expect(pins.filter(line => line.startsWith("pyicloud==")).map(line => line.split(" ")[0]))
+      .toEqual(["pyicloud==2026.12.4"]);
+    for (const pin of pins) {
+      expect(pin).toMatch(/^[\w.-]+==[\w.]+(?: ; [^\n]+?)?(?: +--hash=sha256:[a-f0-9]{64})+$/);
+    }
   } finally {
     rmSync(sandbox, { recursive: true, force: true });
   }
