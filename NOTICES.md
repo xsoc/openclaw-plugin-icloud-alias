@@ -1,6 +1,8 @@
 # Notices
 
 Third-party dependencies only. This file assigns no licence to the plugin.
+See the [dependency decision record](docs/decisions/001-dependencies.md) for the rationale.
+
 The Python helper dependency is pinned in `requirements.txt`. The npm table
 lists each installation path in `package-lock.json`, including development,
 optional and bundled packages. Licences are the declarations for those versions.
