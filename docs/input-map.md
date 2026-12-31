@@ -76,3 +76,17 @@ commands and exercise the boundary without credentials or network access.
 | Standards release and checkout | Fixed GitHub HTTPS origin; tag and commit from `standards/VERSION` | `tools/check_all.sh:pinned_sync`, `standards_checks` | Require a numeric release tag and 40 lowercase hex digits. Shallow clone into a temporary directory; match both peeled tag and HEAD to the pin and reject a symlinked bootstrap before execution. Check the manifest and verify upstream. Any failure blocks the standards steps and fails the gate. Hosted Actions never fetch; a required skip fails. | Checkout mismatch cases (empty, malformed, wrong SHA), failed verification and hosted cases |
 | Advisory database | OSV Scanner's upstream database or its local cache | `tools/check_all.sh:common_checks` | Check scanner version, use the scanner's database downloader and local vulnerability matching. Only explicit `OSV_OFFLINE=1` selects cached data without refresh. The scanner owns archive parsing and validation; any nonzero status, including download errors and findings, fails the gate. | Isolated OSV failure and clean download-flag case; database bytes are parsed by OSV, not the plugin |
 | Project paths | Git index and unignored files | `tools/check_all.sh:scan_files` | Require successful enumeration before scanning. Read NUL-separated paths literally after the option terminator. Retain failures across later files and remove the temporary list on exit. | Empty list, enumeration error and spaced filename followed by a successful file |
+
+## Manual verification of the runtime rows (#38)
+
+Static comparison only. To repeat it, start from the declarations and reads
+below, match each input to a row above, then follow the reader through its
+failure branches. Check test assertions separately from schema declarations.
+
+| Source inspected | Comparison result |
+| --- | --- |
+| `openclaw.plugin.json` and `src/index.ts:227–325` | Both declare the same three config keys and four tools. The handlers take six distinct parameters: the shared code, two create fields, one delete field and two list fields. All have rows; the list handler clamps the limit but the CLI accepts negative integers. |
+| `src/index.ts:34–46,60–148,163–209` and `bin/icloud-hme:5–31` | Matched inherited environment, three overrides, interpreter and venv selection, pip inputs and quoted argv. Traced stdout, stderr and close handling separately: invalid JSON is skipped, whereas closing without a parsed result rejects. |
+| `bin/icloud_hme.py:34–97,319–347` | Matched home selection, cookie directory and sign-in variables, subcommands and flags. The cache is passed to the library, not validated locally. The stdin timeout covers readiness, not line length or completion. |
+| `bin/icloud_hme.py:42–85,98–317` | Traced sign-in, challenge, validation, service lookup, count, record iteration, generation, reservation and deletion to the response rows. A falsy generated address fails; reserve and delete rely on exceptions rather than success flags. |
+| `src/index.test.ts`, `src/launcher.test.ts`, `src/gate.test.ts` | Assertions cover tool names, simulated fresh installation and gate inputs respectively. None exercises a live handler challenge, cached session or service response; no runtime fuzz harness was found. |
