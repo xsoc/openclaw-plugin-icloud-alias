@@ -86,3 +86,32 @@ echo 'exit ${scenario === "pip failure" ? 1 : 0}' >> "$4/bin/pip"
     }
   },
 );
+
+it("keeps the new venv private at interpreter startup even with a permissive umask", () => {
+  const sandbox = mkdtempSync(join(tmpdir(), "alias permissions "));
+  try {
+    symlinkSync("/usr/bin/dirname", join(sandbox, "dirname"));
+    const python = join(sandbox, "python");
+    writeFileSync(python, `#!/bin/bash
+exec "$NODE" -e '
+  const fs = require("node:fs");
+  const mode = fs.statSync(process.argv[1]).mode;
+  fs.writeFileSync("target.mode", String(mode));
+' "$4"
+`, { mode: 0o700 });
+    // The fake interpreter only records permissions; setup then cleans up the target.
+    spawnSync("/bin/bash", ["-c", 'umask 000; exec /bin/bash "$1"', "test", join(process.cwd(), "bin/icloud-hme")], {
+      cwd: sandbox,
+      env: {
+        PATH: sandbox,
+        NODE: process.execPath,
+        OPENCLAW_ICLOUD_ALIAS_PYTHON: python,
+        OPENCLAW_ICLOUD_ALIAS_VENV: join(sandbox, "new venv"),
+      },
+    });
+    const mode = Number(readFileSync(join(sandbox, "target.mode"), "utf8"));
+    expect(mode & 0o077).toBe(0);
+  } finally {
+    rmSync(sandbox, { recursive: true, force: true });
+  }
+});
