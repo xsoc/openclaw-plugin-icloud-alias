@@ -1,4 +1,5 @@
-import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
+import { spawn, type ChildProcessByStdio } from "node:child_process";
+import type { Readable, Writable } from "node:stream";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 import { Type, type TSchema } from "typebox";
@@ -21,8 +22,8 @@ type AliasTool = <Schema extends TSchema>(
 type HelperResult = Record<string, unknown> & { status?: string; error?: string };
 
 type PendingAuth = {
-  child: ChildProcessWithoutNullStreams;
-  final: Promise<HelperResult>;
+  child: ChildProcessByStdio<Writable, Readable, null>;
+  final: Promise<HelperResult | null>;
 };
 
 // One in-flight 2FA challenge per (account, command). pyicloud's newer 2FA
@@ -49,43 +50,29 @@ function tryParse(value: string | undefined | null): HelperResult | null {
   }
 }
 
-function parseOutput(stdout: string): HelperResult {
-  const parsed = tryParse(stdout);
-  if (!parsed) throw new Error(`Unexpected output from iCloud helper: ${stdout.slice(0, 200)}`);
-  return parsed;
-}
-
 type StartResult = { result: HelperResult; pending?: PendingAuth };
+
+const helperFailure = "iCloud helper failed.";
 
 function startHelper(command: string, args: string[], config: AliasConfig): Promise<StartResult> {
   return new Promise((resolve, reject) => {
-    const child = spawn(helper, [command, ...args, "--wait-code"], {
-      env: helperEnv(config),
-      stdio: ["pipe", "pipe", "pipe"],
-    });
+    const startError = "Could not start iCloud helper.";
+    let child: PendingAuth["child"];
+    try {
+      child = spawn(helper, [command, ...args, "--wait-code"], {
+        env: helperEnv(config),
+        stdio: ["pipe", "pipe", "ignore"],
+      });
+    } catch {
+      reject(new Error(startError));
+      return;
+    }
     let buffer = "";
-    let stderr = "";
     let settled = false;
-    let finalResolve: ((line: string | null) => void) | undefined;
-    let finalDone = false;
-    const finalLine = new Promise<string | null>((res) => {
-      finalResolve = res;
+    let finishFinal: (result: HelperResult | null) => void;
+    const final = new Promise<HelperResult | null>((resolveFinal) => {
+      finishFinal = resolveFinal;
     });
-    const finishFinal = (line: string | null) => {
-      if (finalDone) return;
-      finalDone = true;
-      finalResolve?.(line);
-    };
-    const final: Promise<HelperResult> = finalLine.then((line) => {
-      if (line === null) {
-        return {
-          status: "error",
-          error: "The iCloud sign-in session ended before the code was accepted. Call again to request a fresh code.",
-        };
-      }
-      return parseOutput(line);
-    });
-    final.catch(() => undefined);
 
     const handleLine = (line: string) => {
       const parsed = tryParse(line);
@@ -99,7 +86,7 @@ function startHelper(command: string, args: string[], config: AliasConfig): Prom
           finishFinal(null);
         }
       } else {
-        finishFinal(line);
+        finishFinal(parsed);
       }
     };
 
@@ -114,14 +101,10 @@ function startHelper(command: string, args: string[], config: AliasConfig): Prom
         idx = buffer.indexOf("\n");
       }
     });
-    child.stderr.setEncoding("utf8");
-    child.stderr.on("data", (chunk: string) => {
-      stderr = (stderr + chunk).slice(-4000);
-    });
-    child.on("error", (error) => {
+    child.on("error", () => {
       if (!settled) {
         settled = true;
-        reject(new Error(`Could not start iCloud helper: ${error.message}`));
+        reject(new Error(startError));
       }
       finishFinal(null);
     });
@@ -132,8 +115,7 @@ function startHelper(command: string, args: string[], config: AliasConfig): Prom
       }
       if (!settled) {
         settled = true;
-        const detail = stderr.trim().split("\n").slice(-2).join(" ");
-        reject(new Error(`iCloud helper failed: ${detail || "no output"}`));
+        reject(new Error(helperFailure));
       }
       finishFinal(null);
     });
@@ -142,7 +124,7 @@ function startHelper(command: string, args: string[], config: AliasConfig): Prom
 
 function failOnError(result: HelperResult): HelperResult {
   if (result.status === "error") {
-    throw new Error(String(result.error ?? "iCloud helper failed"));
+    throw new Error(helperFailure);
   }
   return result;
 }
@@ -179,7 +161,11 @@ async function runHelper(
       pendingByKey.delete(key);
       pending.child.stdin.write(`${code}\n`);
       pending.child.stdin.end();
-      return failOnError(await pending.final);
+      const result = await pending.final;
+      if (!result) {
+        throw new Error("The iCloud sign-in session ended before the code was accepted. Call again to request a fresh code.");
+      }
+      return failOnError(result);
     }
     if (pending) pendingByKey.delete(key);
     killPendingForAccount(accountKey);

@@ -28,42 +28,27 @@ function tryParse(value) {
         return null;
     }
 }
-function parseOutput(stdout) {
-    const parsed = tryParse(stdout);
-    if (!parsed)
-        throw new Error(`Unexpected output from iCloud helper: ${stdout.slice(0, 200)}`);
-    return parsed;
-}
+const helperFailure = "iCloud helper failed.";
 function startHelper(command, args, config) {
     return new Promise((resolve, reject) => {
-        const child = spawn(helper, [command, ...args, "--wait-code"], {
-            env: helperEnv(config),
-            stdio: ["pipe", "pipe", "pipe"],
-        });
+        const startError = "Could not start iCloud helper.";
+        let child;
+        try {
+            child = spawn(helper, [command, ...args, "--wait-code"], {
+                env: helperEnv(config),
+                stdio: ["pipe", "pipe", "ignore"],
+            });
+        }
+        catch {
+            reject(new Error(startError));
+            return;
+        }
         let buffer = "";
-        let stderr = "";
         let settled = false;
-        let finalResolve;
-        let finalDone = false;
-        const finalLine = new Promise((res) => {
-            finalResolve = res;
+        let finishFinal;
+        const final = new Promise((resolveFinal) => {
+            finishFinal = resolveFinal;
         });
-        const finishFinal = (line) => {
-            if (finalDone)
-                return;
-            finalDone = true;
-            finalResolve?.(line);
-        };
-        const final = finalLine.then((line) => {
-            if (line === null) {
-                return {
-                    status: "error",
-                    error: "The iCloud sign-in session ended before the code was accepted. Call again to request a fresh code.",
-                };
-            }
-            return parseOutput(line);
-        });
-        final.catch(() => undefined);
         const handleLine = (line) => {
             const parsed = tryParse(line);
             if (!parsed)
@@ -79,7 +64,7 @@ function startHelper(command, args, config) {
                 }
             }
             else {
-                finishFinal(line);
+                finishFinal(parsed);
             }
         };
         child.stdout.setEncoding("utf8");
@@ -94,14 +79,10 @@ function startHelper(command, args, config) {
                 idx = buffer.indexOf("\n");
             }
         });
-        child.stderr.setEncoding("utf8");
-        child.stderr.on("data", (chunk) => {
-            stderr = (stderr + chunk).slice(-4000);
-        });
-        child.on("error", (error) => {
+        child.on("error", () => {
             if (!settled) {
                 settled = true;
-                reject(new Error(`Could not start iCloud helper: ${error.message}`));
+                reject(new Error(startError));
             }
             finishFinal(null);
         });
@@ -112,8 +93,7 @@ function startHelper(command, args, config) {
             }
             if (!settled) {
                 settled = true;
-                const detail = stderr.trim().split("\n").slice(-2).join(" ");
-                reject(new Error(`iCloud helper failed: ${detail || "no output"}`));
+                reject(new Error(helperFailure));
             }
             finishFinal(null);
         });
@@ -121,7 +101,7 @@ function startHelper(command, args, config) {
 }
 function failOnError(result) {
     if (result.status === "error") {
-        throw new Error(String(result.error ?? "iCloud helper failed"));
+        throw new Error(helperFailure);
     }
     return result;
 }
@@ -152,7 +132,11 @@ async function runHelper(command, args, config, verificationCode) {
             pendingByKey.delete(key);
             pending.child.stdin.write(`${code}\n`);
             pending.child.stdin.end();
-            return failOnError(await pending.final);
+            const result = await pending.final;
+            if (!result) {
+                throw new Error("The iCloud sign-in session ended before the code was accepted. Call again to request a fresh code.");
+            }
+            return failOnError(result);
         }
         if (pending)
             pendingByKey.delete(key);
