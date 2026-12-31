@@ -32,21 +32,30 @@ lint_tooling() { :; }
 on_files() { :; }
 project_files() { git ls-files; }
 `);
-  for (const tool of ["git", "npm", "python3", "shfmt", "gitleaks", "osv-scanner", "zizmor"]) {
-    fixture("mocks/" + tool, `#!/bin/bash
-tool=$(basename "$0")
-echo "$tool $*" >> calls
-case "$tool $1" in
-  "git -c") dir="\${!#}"; mkdir -p "$dir"
-    printf '%s\\n' 'echo "sync $1" >> calls' 'test "$FAIL" != "$1"' > "$dir/sync.sh" ;;
-  "git -C") echo "$REMOTE" ;;
-  "git ls-files") [[ "$FAIL" != list ]] || exit 1
-    if [[ "$FAIL" == file ]]; then printf 'bad file\\0next\\0'; fi ;;
-  "gitleaks dir") [[ "\${!#}" != "bad file" ]] || exit 1 ;;
-esac
-test "$FAIL" != "$tool"
+  // Each executable mock used to start Bash and basename on every call (#57).
+  // Bash functions also run inside the gate's command substitutions and subshells.
+  const tools = ["git", "npm", "python3", "shfmt", "gitleaks", "osv-scanner", "zizmor"];
+  const functions = tools.map((tool) => `${tool}() { mock ${tool} "$@"; }`);
+  fixture("mocks.sh", `
+unset BASH_ENV
+mock() {
+  local tool=$1 dir
+  shift
+  echo "$$" >> mock-pids
+  echo "$tool $*" >> calls
+  case "$tool $1" in
+    "git -c") dir="\${!#}"; mkdir -p "$dir" || return 1
+      printf '%s\\n' 'echo "sync $1" >> calls' 'test "$FAIL" != "$1"' > "$dir/sync.sh" ;;
+    "git -C") echo "$REMOTE" ;;
+    "git ls-files") [[ "$FAIL" != list ]] || return 1
+      if [[ "$FAIL" == file ]]; then printf 'bad file\\0next\\0'; fi ;;
+    "gitleaks dir") [[ "\${!#}" != "bad file" ]] || return 1 ;;
+  esac
+  test "$FAIL" != "$tool"
+}
+${functions.join("\n")}
+export PATH=/usr/bin:/bin
 `);
-  }
 });
 
 afterEach(() => rmSync(root, { recursive: true, force: true }));
@@ -54,7 +63,16 @@ afterEach(() => rmSync(root, { recursive: true, force: true }));
 function run(env: Record<string, string> = {}) {
   const result = spawnSync("/bin/bash", ["tools/check_all.sh"], {
     cwd: root,
-    env: { PATH: root + "/mocks:/usr/bin:/bin", REQUIRE_PIN_VERIFY: "1", REMOTE: commit, ...env },
+    env: {
+      // Only expose system utilities after the mock functions load.
+      PATH: root,
+      BASH_ENV: join(root, "mocks.sh"),
+      TMPDIR: root,
+      REQUIRE_PIN_VERIFY: "1",
+      REMOTE: commit,
+      FAIL: "",
+      ...env,
+    },
     encoding: "utf8",
   });
   const calls = readFileSync(join(root, "calls"), "utf8");
@@ -64,6 +82,8 @@ function run(env: Record<string, string> = {}) {
 it("accepts a clean run with an empty project list", () => {
   const { status, calls } = run();
   expect(status).toBe(0);
+  const pids = readFileSync(join(root, "mock-pids"), "utf8").trim().split("\n");
+  expect(new Set(pids).size).toBe(1);
   expect(calls).toContain("sync --verify");
   expect(calls).toContain("python3 standards/common/security/check_ignores.py");
   expect(calls).toContain("--download-offline-databases");
