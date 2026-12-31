@@ -46,7 +46,7 @@ it.each(["failure", "fallback", "existing", "pip failure"])(
   "cleans only newly created venvs without shared staging: %s",
   (scenario) => {
     const sandbox = mkdtempSync(join(tmpdir(), "alias cleanup "));
-    const target = join(sandbox, "new venv");
+    const target = join(sandbox, "nested", "new venv");
     const executable = (name: string, body: string) =>
       writeFileSync(join(sandbox, name), "#!/bin/bash\nset -eu\n" + body, { mode: 0o700 });
     try {
@@ -55,7 +55,7 @@ it.each(["failure", "fallback", "existing", "pip failure"])(
       executable("mv", 'echo "$2" > moved; exit 1');
       executable("broken", '/bin/mkdir -p "$4"; echo partial > "$4/partial"; exit 1');
       if (scenario === "existing") {
-        mkdirSync(target);
+        mkdirSync(target, { recursive: true });
         writeFileSync(join(target, "keep"), "original");
       }
       if (scenario === "fallback" || scenario === "pip failure") {
