@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
@@ -41,3 +41,48 @@ PIP
     rmSync(sandbox, { recursive: true, force: true });
   }
 });
+
+it.each(["failure", "fallback", "existing", "pip failure"])(
+  "cleans only newly created venvs without shared staging: %s",
+  (scenario) => {
+    const sandbox = mkdtempSync(join(tmpdir(), "alias cleanup "));
+    const target = join(sandbox, "new venv");
+    const executable = (name: string, body: string) =>
+      writeFileSync(join(sandbox, name), "#!/bin/bash\nset -eu\n" + body, { mode: 0o700 });
+    try {
+      symlinkSync("/usr/bin/dirname", join(sandbox, "dirname"));
+      // Record moves without letting the original launcher write outside the sandbox.
+      executable("mv", 'echo "$2" > moved; exit 1');
+      executable("broken", '/bin/mkdir -p "$4"; echo partial > "$4/partial"; exit 1');
+      if (scenario === "existing") {
+        mkdirSync(target);
+        writeFileSync(join(target, "keep"), "original");
+      }
+      if (scenario === "fallback" || scenario === "pip failure") {
+        executable("python3", `
+test ! -e "$4/partial"
+/bin/mkdir -p "$4/bin"
+echo '#!/bin/bash' > "$4/bin/python"
+echo '#!/bin/bash' > "$4/bin/pip"
+echo 'exit ${scenario === "pip failure" ? 1 : 0}' >> "$4/bin/pip"
+/bin/chmod +x "$4/bin/python" "$4/bin/pip"
+`);
+      }
+
+      const result = spawnSync("/bin/bash", [join(process.cwd(), "bin/icloud-hme")], {
+        cwd: sandbox,
+        env: { PATH: sandbox, OPENCLAW_ICLOUD_ALIAS_PYTHON: "broken", OPENCLAW_ICLOUD_ALIAS_VENV: target },
+        encoding: "utf8",
+      });
+      expect(existsSync(join(sandbox, "moved"))).toBe(false);
+      expect(result.status, result.stderr).toBe(scenario === "fallback" ? 0 : 1);
+      if (scenario === "existing") {
+        expect(readdirSync(target)).toEqual(["keep"]);
+      } else {
+        expect(existsSync(target)).toBe(scenario === "fallback");
+      }
+    } finally {
+      rmSync(sandbox, { recursive: true, force: true });
+    }
+  },
+);
