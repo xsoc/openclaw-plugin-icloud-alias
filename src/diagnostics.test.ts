@@ -21,7 +21,7 @@ type Tool = {
 };
 const status = (entry as unknown as Tool[]).find((tool) => tool.name === "icloud_alias_status")!;
 
-function start() {
+function start(args: { verificationCode?: string } = {}) {
   const child = Object.assign(new EventEmitter(), {
     stdout: new PassThrough(),
     stderr: new PassThrough(),
@@ -29,7 +29,7 @@ function start() {
     exitCode: null,
   });
   vi.mocked(spawn).mockReturnValueOnce(child as unknown as ReturnType<typeof spawn>);
-  const result = status.execute({}, { appleId: "fixture" });
+  const result = status.execute(args, { appleId: "fixture" });
   expect(spawn).toHaveBeenLastCalledWith(
     expect.stringMatching(/icloud-hme$/), ["status", "--wait-code"], expect.anything(),
   );
@@ -87,4 +87,44 @@ it("also replaces synchronous launch diagnostics", async () => {
   vi.mocked(spawn).mockImplementationOnce(() => { throw new Error("fixture-start"); });
   await expect(status.execute({}, { appleId: "fixture" }))
     .rejects.toEqual(new Error("Could not start iCloud helper."));
+});
+
+it.each([
+  { outcome: "success", output: '{"status":"ready","aliasCount":1}', error: null },
+  {
+    outcome: "timeout",
+    output: '{"status":"error","error":"Timed out waiting for the 2FA code. fixture-detail"}',
+    error: "iCloud helper failed.",
+  },
+  {
+    outcome: "premature close",
+    output: "",
+    error: "The iCloud sign-in session ended before the code was accepted. Call again to request a fresh code.",
+  },
+])("consumes the pending challenge once on $outcome", async ({ output, error }) => {
+  vi.mocked(spawn).mockClear();
+  const { child, result } = start();
+  child.stdout.write('{"status":"2fa_required"}\n');
+  await expect(result).resolves.toEqual({ status: "2fa_required" });
+
+  const args = { verificationCode: "123456" };
+  const completion = status.execute(args, { appleId: "fixture" });
+  expect(spawn).toHaveBeenCalledTimes(1);
+  expect(child.stdin.read().toString()).toBe("123456\n");
+  expect(child.stdin.writableEnded).toBe(true);
+  child.stderr.end("fixture-diagnostic");
+  child.stdout.end(output);
+  child.emit("close", error ? 1 : 0);
+  if (error) {
+    await expect(completion).rejects.toEqual(new Error(error));
+  } else {
+    await expect(completion).resolves.toEqual({ status: "ready", aliasCount: 1 });
+  }
+
+  const fresh = start(args);
+  expect(spawn).toHaveBeenCalledTimes(2);
+  expect(fresh.child.stdin.read()).toBeNull();
+  fresh.child.stdout.end('{"status":"ready","aliasCount":2}');
+  fresh.child.emit("close", 0);
+  await expect(fresh.result).resolves.toEqual({ status: "ready", aliasCount: 2 });
 });
