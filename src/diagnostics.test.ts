@@ -1,0 +1,90 @@
+import { spawn, spawnSync } from "node:child_process";
+import { EventEmitter } from "node:events";
+import { PassThrough } from "node:stream";
+import { expect, it, vi } from "vitest";
+import entry from "./index.js";
+
+vi.mock("node:child_process", async (importOriginal) => ({
+  ...await importOriginal<typeof import("node:child_process")>(),
+  spawn: vi.fn(),
+}));
+
+// Capture the real definitions without starting a gateway.
+vi.mock("openclaw/plugin-sdk/tool-plugin", () => ({
+  defineToolPlugin: ({ tools }: { tools: (identity: (value: unknown) => unknown) => unknown }) =>
+    tools((definition) => definition),
+}));
+
+type Tool = {
+  name: string;
+  execute: (args: object, config: object) => Promise<unknown>;
+};
+const status = (entry as unknown as Tool[]).find((tool) => tool.name === "icloud_alias_status")!;
+
+function start() {
+  const child = Object.assign(new EventEmitter(), {
+    stdout: new PassThrough(),
+    stderr: new PassThrough(),
+    stdin: new PassThrough(),
+    exitCode: null,
+  });
+  vi.mocked(spawn).mockReturnValueOnce(child as unknown as ReturnType<typeof spawn>);
+  const result = status.execute({}, { appleId: "fixture" });
+  expect(spawn).toHaveBeenLastCalledWith(
+    expect.stringMatching(/icloud-hme$/), ["status", "--wait-code"], expect.anything(),
+  );
+  return { child, result };
+}
+
+it("keeps successful status output", async () => {
+  const { child, result } = start();
+  child.stdout.end('{"status":"ready","aliasCount":1}');
+  child.emit("close", 0);
+  await expect(result).resolves.toEqual({ status: "ready", aliasCount: 1 });
+});
+
+it.each(["", "fixture-output", '{"status":"error","error":"fixture-detail"}'])(
+  "uses a fixed error on helper failure (%s)", async (output) => {
+    const { child, result } = start();
+    child.stderr.end("fixture-diagnostic");
+    child.stdout.end(output);
+    child.emit("close", 1);
+    await expect(result).rejects.toEqual(new Error("iCloud helper failed."));
+  },
+);
+
+it("uses a fixed error when the process cannot start", async () => {
+  const { child, result } = start();
+  child.emit("error", new Error("fixture-start"));
+  child.emit("close", 1);
+  await expect(result).rejects.toEqual(new Error("Could not start iCloud helper."));
+});
+
+it("keeps Python validation and timeout failures independent of exception text", () => {
+  const result = spawnSync("python3", ["-I", "-c", `
+import argparse, runpy
+from unittest.mock import Mock
+helper = runpy.run_path("bin/icloud_hme.py")
+api = Mock(requires_2fa=True)
+api.validate_2fa_code.side_effect = ValueError("fixture-detail")
+auth = helper["ensure_authenticated"]
+helper["emit"](auth(api, argparse.Namespace(wait_code=False, code="fixture")))
+auth.__globals__["read_code_line"] = lambda: None
+api.two_factor_delivery_method = api.two_factor_delivery_notice = None
+auth(api, argparse.Namespace(wait_code=True, code=""))
+`], { encoding: "utf8", env: { PATH: process.env.PATH } });
+  expect(result.status).toBe(1);
+  expect(result.stderr).toBe("");
+  const lines = result.stdout.trim().split("\n").map((line) => JSON.parse(line));
+  expect(lines).toEqual([
+    { status: "invalid_code", message: "That verification code was not accepted. Retry without a code to request a fresh code." },
+    expect.objectContaining({ status: "2fa_required" }),
+    { status: "error", error: "Timed out waiting for the 2FA code. Retry to request a fresh code." },
+  ]);
+});
+
+it("also replaces synchronous launch diagnostics", async () => {
+  vi.mocked(spawn).mockImplementationOnce(() => { throw new Error("fixture-start"); });
+  await expect(status.execute({}, { appleId: "fixture" }))
+    .rejects.toEqual(new Error("Could not start iCloud helper."));
+});
