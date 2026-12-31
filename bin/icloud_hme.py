@@ -48,13 +48,12 @@ def get_api() -> PyiCloudService:
         )
     try:
         from pyicloud import PyiCloudService
-    except Exception as exc:  # noqa: BLE001
-        fail(f"pyicloud is not installed in the plugin venv: {exc}")
+    except Exception:  # noqa: BLE001
+        fail("pyicloud is not installed in the plugin venv.")
     home = get_home()
     cookies = home / "cookies"
     cookies.mkdir(parents=True, exist_ok=True)
     os.chmod(str(home), 0o700)
-    last_exc = None
     for attempt in range(3):
         try:
             # An empty password (not None) skips keyring lookup and lets
@@ -69,7 +68,6 @@ def get_api() -> PyiCloudService:
                 pause_2fa=not password,
             )
         except Exception as exc:  # noqa: BLE001
-            last_exc = exc
             # Apple intermittently refuses the SRP sign-in init with -900007;
             # retrying a moment later usually succeeds.
             if password and "-900007" in str(exc) and attempt < 2:
@@ -81,7 +79,7 @@ def get_api() -> PyiCloudService:
             "The saved iCloud session is missing or expired and no password is stored. "
             "Add your password in the icloud-alias plugin config, then retry."
         )
-    fail(f"iCloud sign-in failed: {last_exc}")
+    fail("iCloud sign-in failed.")
 
 
 def read_code_line(timeout: float = 600) -> str | None:
@@ -103,8 +101,8 @@ def ensure_authenticated(api: PyiCloudService, args: argparse.Namespace) -> dict
     """
     try:
         needs_2fa = api.requires_2fa
-    except Exception as exc:  # noqa: BLE001
-        fail(f"Could not determine iCloud authentication state: {exc}")
+    except Exception:  # noqa: BLE001
+        fail("Could not determine iCloud authentication state.")
 
     if not needs_2fa:
         try:
@@ -125,8 +123,8 @@ def ensure_authenticated(api: PyiCloudService, args: argparse.Namespace) -> dict
         if hasattr(api, "request_2fa_code"):
             try:
                 requested = api.request_2fa_code()
-            except Exception as exc:  # noqa: BLE001
-                fail(f"Could not request an Apple verification code: {exc}")
+            except Exception:  # noqa: BLE001
+                fail("Could not request an Apple verification code.")
             if requested is False:
                 return {
                     "status": "error",
@@ -166,15 +164,8 @@ def ensure_authenticated(api: PyiCloudService, args: argparse.Namespace) -> dict
 
     try:
         valid = api.validate_2fa_code(code)
-    except Exception as exc:  # noqa: BLE001
-        return {
-            "status": "invalid_code",
-            "message": (
-                "That code was not accepted (it may have expired or the challenge was"
-                " already used). Retry without a code to request a fresh one. Detail:"
-                f" {exc}"
-            ),
-        }
+    except Exception:  # noqa: BLE001
+        valid = False
     if not valid:
         return {
             "status": "invalid_code",
@@ -208,7 +199,7 @@ def get_hme(api: PyiCloudService) -> HideMyEmailService:
                 "Hide My Email is not available for this Apple ID. It requires an "
                 "iCloud+ subscription."
             )
-        fail(f"Could not open the Hide My Email service: {exc}")
+        fail("Could not open the Hide My Email service.")
 
 
 def cmd_status(args: argparse.Namespace) -> None:
@@ -220,8 +211,8 @@ def cmd_status(args: argparse.Namespace) -> None:
     try:
         svc = api.hidemyemail
         count = len(svc)
-    except Exception as exc:  # noqa: BLE001
-        fail(f"Hide My Email is not available: {exc}")
+    except Exception:  # noqa: BLE001
+        fail("Hide My Email is not available.")
     emit({"status": "ready", "aliasCount": count})
 
 
@@ -234,8 +225,8 @@ def cmd_list(args: argparse.Namespace) -> None:
     svc = get_hme(api)
     try:
         aliases = list(svc)
-    except Exception as exc:  # noqa: BLE001
-        fail(f"Could not list Hide My Email aliases: {exc}")
+    except Exception:  # noqa: BLE001
+        fail("Could not list Hide My Email aliases.")
     if not args.include_inactive:
         aliases = [a for a in aliases if a.get("isActive", True)]
     if args.limit:
@@ -252,16 +243,16 @@ def cmd_create(args: argparse.Namespace) -> None:
     svc = get_hme(api)
     try:
         email = svc.generate()
-    except Exception as exc:  # noqa: BLE001
-        fail(f"iCloud could not generate a new Hide My Email address: {exc}")
+    except Exception:  # noqa: BLE001
+        fail("iCloud could not generate a new Hide My Email address.")
     if not email:
         fail("iCloud did not return a generated Hide My Email address.")
     label = (args.label or "OpenClaw").strip() or "OpenClaw"
     note = (args.note or "Created by OpenClaw").strip() or "Created by OpenClaw"
     try:
         reservation = svc.reserve(email, label, note)
-    except Exception as exc:  # noqa: BLE001
-        fail(f"iCloud generated {email} but could not reserve it: {exc}")
+    except Exception:  # noqa: BLE001
+        fail("iCloud could not reserve the generated Hide My Email address.")
     alias = None
     try:
         for item in svc:
@@ -302,17 +293,17 @@ def cmd_delete(args: argparse.Namespace) -> None:
                 if (item.get("hme") or "").lower() == email:
                     found = item
                     break
-        except Exception as exc:  # noqa: BLE001
-            fail(f"Could not list Hide My Email aliases: {exc}")
+        except Exception:  # noqa: BLE001
+            fail("Could not list Hide My Email aliases.")
         if not found:
-            fail(f"No Hide My Email alias found for {ident}.")
+            fail("No matching Hide My Email alias found.")
         anonymous_id = found.get("anonymousId") or found.get("anonymous_id") or ""
         if not anonymous_id:
-            fail(f"iCloud did not report an id for {ident}.")
+            fail("iCloud did not report an id for the requested alias.")
     try:
         result = svc.delete(anonymous_id)
-    except Exception as exc:  # noqa: BLE001
-        fail(f"Could not delete the Hide My Email alias: {exc}")
+    except Exception:  # noqa: BLE001
+        fail("Could not delete the Hide My Email alias.")
     emit({"status": "deleted", "anonymousId": anonymous_id, "email": email, "result": result})
 
 
