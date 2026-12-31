@@ -13,7 +13,7 @@ Creates and lists iCloud+ **Hide My Email** aliases for your Apple ID, via [pyic
 1. iCloud+ subscription with Hide My Email enabled, and two-factor authentication on the Apple ID.
 2. Configure the plugin: `appleId` + `password` (Apple ID password).
 3. First tool call will trigger Apple 2FA. The user enters the 6-digit code shown on their trusted device; call again with `verificationCode`. The trusted session is cached in `~/.openclaw/icloud-alias/cookies`.
-4. Python 3.9+ is required. On first run the launcher creates a venv at `plugins/icloud-alias/.venv` and installs `pyicloud`.
+4. Python 3.9+ is required. On first run the launcher creates a venv at `plugins/icloud-alias/.venv` and installs `pyicloud` and its dependencies from the hash-locked wheels in `requirements.txt`. Setup fails if a matching wheel is unavailable or its hash differs. Existing environments are not updated.
 
 ## Notes
 

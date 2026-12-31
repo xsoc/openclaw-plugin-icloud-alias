@@ -26,6 +26,6 @@ if [ ! -x "$VENV/bin/python" ]; then
 		echo "icloud-alias: no Python able to create a --copies venv (need python3.12+)" >&2
 		exit 1
 	fi
-	"$VENV/bin/pip" install --quiet --disable-pip-version-check -r "$PLUGIN_DIR/requirements.txt" >&2
+	"$VENV/bin/pip" install --quiet --disable-pip-version-check --require-hashes --only-binary=:all: -r "$PLUGIN_DIR/requirements.txt" >&2
 fi
 exec "$VENV/bin/python" "$SCRIPT_DIR/icloud_hme.py" "$@"

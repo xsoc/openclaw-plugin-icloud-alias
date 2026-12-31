@@ -7,7 +7,45 @@ optional and bundled packages. Licences are the declarations for those versions.
 
 | Name | Where | Version | Licence | Source |
 | --- | --- | --- | --- | --- |
+| annotated-types | requirements.txt | 0.8.0 | MIT | [PyPI](https://pypi.org/project/annotated-types/0.8.0/) |
+| annotated-types | requirements.txt | 0.9.0 | MIT | [PyPI](https://pypi.org/project/annotated-types/0.9.0/) |
+| backports-tarfile | requirements.txt | 1.2.0 | MIT License | [PyPI](https://pypi.org/project/backports-tarfile/1.2.0/) |
+| certifi | requirements.txt | 2026.11.20 | Mozilla Public License 2.0 (MPL 2.0) | [PyPI](https://pypi.org/project/certifi/2026.11.20/) |
+| cffi | requirements.txt | 2.1.1 | MIT-0 | [PyPI](https://pypi.org/project/cffi/2.1.1/) |
+| charset-normalizer | requirements.txt | 3.5.3 | MIT | [PyPI](https://pypi.org/project/charset-normalizer/3.5.3/) |
+| cryptography | requirements.txt | 51.0.1 | Apache-2.0 OR BSD-3-Clause | [PyPI](https://pypi.org/project/cryptography/51.0.1/) |
+| fido2 | requirements.txt | 2.2.1 | Mozilla Public License 2.0 (MPL 2.0) | [PyPI](https://pypi.org/project/fido2/2.2.1/) |
+| fido2 | requirements.txt | 2.3.0 | Mozilla Public License 2.0 (MPL 2.0) | [PyPI](https://pypi.org/project/fido2/2.3.0/) |
+| idna | requirements.txt | 3.22 | BSD-3-Clause | [PyPI](https://pypi.org/project/idna/3.22/) |
+| importlib-metadata | requirements.txt | 9.0.1 | Apache-2.0 | [PyPI](https://pypi.org/project/importlib-metadata/9.0.1/) |
+| importlib-metadata | requirements.txt | 10.2.0 | Apache-2.0 | [PyPI](https://pypi.org/project/importlib-metadata/10.2.0/) |
+| jaraco-classes | requirements.txt | 3.4.0 | MIT License | [PyPI](https://pypi.org/project/jaraco-classes/3.4.0/) |
+| jaraco-context | requirements.txt | 6.1.2 | MIT | [PyPI](https://pypi.org/project/jaraco-context/6.1.2/) |
+| jaraco-functools | requirements.txt | 4.6.0 | MIT | [PyPI](https://pypi.org/project/jaraco-functools/4.6.0/) |
+| jeepney | requirements.txt | 0.9.0 | MIT | [PyPI](https://pypi.org/project/jeepney/0.9.0/) |
+| keyring | requirements.txt | 25.7.0 | MIT | [PyPI](https://pypi.org/project/keyring/25.7.0/) |
+| keyrings-alt | requirements.txt | 5.0.2 | MIT License | [PyPI](https://pypi.org/project/keyrings-alt/5.0.2/) |
+| lazy-importer | requirements.txt | 0.1.0 | Apache-2.0 | [PyPI](https://pypi.org/project/lazy-importer/0.1.0/) |
+| more-itertools | requirements.txt | 11.1.0 | MIT | [PyPI](https://pypi.org/project/more-itertools/11.1.0/) |
+| more-itertools | requirements.txt | 11.2.1 | MIT | [PyPI](https://pypi.org/project/more-itertools/11.2.1/) |
+| protobuf | requirements.txt | 7.37.1 | BSD-3-Clause | [PyPI](https://pypi.org/project/protobuf/7.37.1/) |
+| pycparser | requirements.txt | 3.11 | BSD-3-Clause | [PyPI](https://pypi.org/project/pycparser/3.11/) |
+| pycparser | requirements.txt | 3.12 | BSD-3-Clause | [PyPI](https://pypi.org/project/pycparser/3.12/) |
+| pydantic | requirements.txt | 2.14.4 | MIT | [PyPI](https://pypi.org/project/pydantic/2.14.4/) |
+| pydantic-core | requirements.txt | 2.50.5 | MIT | [PyPI](https://pypi.org/project/pydantic-core/2.50.5/) |
 | pyicloud | requirements.txt | 2026.12.4 | MIT | [PyPI](https://pypi.org/project/pyicloud/2026.12.4/) |
+| pywin32-ctypes | requirements.txt | 0.2.3 | BSD-3-Clause | [PyPI](https://pypi.org/project/pywin32-ctypes/0.2.3/) |
+| requests | requirements.txt | 2.34.2 | Apache Software License | [PyPI](https://pypi.org/project/requests/2.34.2/) |
+| secretstorage | requirements.txt | 3.5.0 | BSD-3-Clause | [PyPI](https://pypi.org/project/secretstorage/3.5.0/) |
+| six | requirements.txt | 1.17.0 | MIT License | [PyPI](https://pypi.org/project/six/1.17.0/) |
+| srp | requirements.txt | 1.0.22 | BSD License | [PyPI](https://pypi.org/project/srp/1.0.22/) |
+| tinyhtml | requirements.txt | 1.3.0 | MIT License | [PyPI](https://pypi.org/project/tinyhtml/1.3.0/) |
+| typing-extensions | requirements.txt | 4.16.0 | PSF-2.0 | [PyPI](https://pypi.org/project/typing-extensions/4.16.0/) |
+| typing-inspection | requirements.txt | 0.4.5 | MIT | [PyPI](https://pypi.org/project/typing-inspection/0.4.5/) |
+| tzdata | requirements.txt | 2026.6 | Apache-2.0 | [PyPI](https://pypi.org/project/tzdata/2026.6/) |
+| tzlocal | requirements.txt | 5.4.5 | MIT | [PyPI](https://pypi.org/project/tzlocal/5.4.5/) |
+| urllib3 | requirements.txt | 2.8.1 | MIT | [PyPI](https://pypi.org/project/urllib3/2.8.1/) |
+| zipp | requirements.txt | 4.1.2 | MIT | [PyPI](https://pypi.org/project/zipp/4.1.2/) |
 
 ## npm
 
