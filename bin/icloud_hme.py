@@ -11,15 +11,61 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import select
 import sys
 import time
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, NoReturn
 
 if TYPE_CHECKING:
     from pyicloud import PyiCloudService
     from pyicloud.services.hidemyemail import HideMyEmailService
+
+
+# Packaged with the helper and imported by the tool schemas.
+LIMITS: dict[str, int] = json.loads(
+    Path(__file__).with_name("input-limits.json").read_text("utf-8")
+)
+CODE_DIGITS = LIMITS["codeDigits"]
+ALIAS_PART = r"[^\s@\x00-\x1f\x7f-\x9f\ud800-\udfff\ufeff]+"
+
+
+class HelperParser(argparse.ArgumentParser):
+    def error(self, message: str) -> NoReturn:
+        # argparse's default diagnostics can echo sensitive option values.
+        self.exit(2, "Invalid iCloud helper arguments.\n")
+
+
+def valid_code(value: str) -> bool:
+    return len(value) == CODE_DIGITS and value.isascii() and value.isdecimal()
+
+
+def parse_code(value: str) -> str:
+    if not valid_code(value):
+        raise argparse.ArgumentTypeError("Invalid verificationCode.")
+    return value
+
+
+def parse_text(value: str, *, field: str) -> str:
+    if len(value) > LIMITS[field] or re.search(r"[\x00\ud800-\udfff]", value):
+        raise argparse.ArgumentTypeError(f"Invalid {field}.")
+    if field == "alias":
+        value = value.strip(" ")
+        if not re.fullmatch(rf"{ALIAS_PART}(?:@{ALIAS_PART})?", value):
+            raise argparse.ArgumentTypeError("Invalid alias.")
+    return value
+
+
+def parse_limit(value: str) -> int:
+    maximum = LIMITS["limit"]
+    if len(value) > len(str(maximum)) or not value.isascii() or not value.isdecimal():
+        raise argparse.ArgumentTypeError("Invalid limit.")
+    limit = int(value)
+    if not 1 <= limit <= maximum:
+        raise argparse.ArgumentTypeError("Invalid limit.")
+    return limit
 
 
 def emit(obj: dict[str, object]) -> None:
@@ -87,10 +133,14 @@ def read_code_line(timeout: float = 600) -> str | None:
     ready, _, _ = select.select([sys.stdin], [], [], timeout)
     if not ready:
         return None
-    line = sys.stdin.readline()
+    # Read one extra character so a long line cannot pass as a valid prefix.
+    line = sys.stdin.readline(CODE_DIGITS + 1)
     if not line:
         return None
-    return line.strip()
+    code = line.removesuffix("\n")
+    if not valid_code(code):
+        fail("Invalid verificationCode.")
+    return code
 
 
 def ensure_authenticated(api: PyiCloudService, args: argparse.Namespace) -> dict[str, str] | None:
@@ -152,7 +202,7 @@ def ensure_authenticated(api: PyiCloudService, args: argparse.Namespace) -> dict
         if not code:
             fail("Timed out waiting for the 2FA code. Retry to request a fresh code.")
     elif args.code:
-        code = args.code.strip()
+        code = args.code
     else:
         return {
             "status": "2fa_required",
@@ -280,9 +330,7 @@ def cmd_delete(args: argparse.Namespace) -> None:
         emit(pending)
         return
     svc = get_hme(api)
-    ident = (args.alias or "").strip()
-    if not ident:
-        fail("Provide an alias email or anonymousId to delete.")
+    ident = args.alias
     anonymous_id = ident
     email = None
     if "@" in ident:
@@ -307,27 +355,32 @@ def cmd_delete(args: argparse.Namespace) -> None:
     emit({"status": "deleted", "anonymousId": anonymous_id, "email": email, "result": result})
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser(prog="icloud-hme")
+def build_parser() -> argparse.ArgumentParser:
+    parser = HelperParser(prog="icloud-hme")
     sub = parser.add_subparsers(dest="command", required=True)
 
     for name in ("status", "list", "create", "delete"):
         p = sub.add_parser(name)
-        p.add_argument("--code", default="")
+        p.add_argument("--code", type=parse_code)
         p.add_argument("--wait-code", action="store_true")
 
     p_list = sub.choices["list"]
-    p_list.add_argument("--limit", type=int, default=0)
+    p_list.add_argument("--limit", type=parse_limit)
     p_list.add_argument("--include-inactive", action="store_true")
 
     p_create = sub.choices["create"]
-    p_create.add_argument("--label", default="OpenClaw")
-    p_create.add_argument("--note", default="Created by OpenClaw")
+    p_create.add_argument("--label", type=partial(parse_text, field="label"), default="OpenClaw")
+    p_create.add_argument(
+        "--note", type=partial(parse_text, field="note"), default="Created by OpenClaw"
+    )
 
     p_delete = sub.choices["delete"]
-    p_delete.add_argument("--alias", required=True)
+    p_delete.add_argument("--alias", type=partial(parse_text, field="alias"), required=True)
+    return parser
 
-    args = parser.parse_args()
+
+def main() -> None:
+    args = build_parser().parse_args()
     if args.command == "status":
         cmd_status(args)
     elif args.command == "list":

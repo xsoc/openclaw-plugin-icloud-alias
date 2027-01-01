@@ -1,10 +1,12 @@
 # Input map
 
 Every outside input and its reader (security rule S2). This describes current
-behaviour, not a guarantee of validation. Schema constraints are declarations
-to OpenClaw, not additional checks in the handlers. No runtime reader below
-has a fuzz harness. “None” means no direct test: `src/index.test.ts` checks
-only registered names. The launcher test uses fake executables, not iCloud.
+behaviour, not a guarantee of validation. “None” means no direct
+test. Tests use synthetic fixtures, not iCloud. The tool and CLI checks below
+share limits from `bin/input-limits.json`. “Boundary tests” refers to
+`src/tool-inputs.test.ts` and `tests/test_tool_inputs.py`: schema, handler,
+CLI and stdin cases plus 2,000 generated cases per validated field per
+runtime and 2,000 stdin cases.
 
 ## Tool calls and plugin configuration
 
@@ -15,11 +17,11 @@ original arguments. The Python readers below are in `bin/icloud_hme.py`.
 
 | Input | Source | Reader (file:function) | Checks and failure handling | Tests / fuzz evidence |
 | --- | --- | --- | --- | --- |
-| `verificationCode` | All four tools | `src/index.ts:runHelper` | Optional string; removes whitespace but does not enforce six digits or length. Empty starts over. A nonempty code needs a live, writable child for the normalized account and command; otherwise starts a new call without sending it. | None |
-| `label` | create | `src/index.ts:execute` → `bin/icloud_hme.py:cmd_create` | Optional string; omit if empty, trim and default blank to `OpenClaw`. No length cap; reserve exceptions fail the call. | None |
-| `note` | create | `src/index.ts:execute` → `bin/icloud_hme.py:cmd_create` | Optional string; omit if empty, trim and default blank to `Created by OpenClaw`. No length cap; reserve exceptions fail the call. | None |
-| `alias` | delete | `src/index.ts:execute` → `bin/icloud_hme.py:cmd_delete` | Required string; trim and reject blank after authentication. With @, look up email case-insensitively and fail on missing match or ID. Otherwise use as ID without format or size checks. Confirmation is descriptive only. | None |
-| `limit` | list | `src/index.ts:execute` → `bin/icloud_hme.py:main`, `cmd_list` | Optional integer, declared minimum 1; handler clamps to at least 1. No maximum. CLI rejects non-integers; omitted or zero means all, direct negative values use Python slicing. Applied after loading and filtering. | None |
+| `verificationCode` | All four tools | `src/index.ts:runHelper` | Optional; exactly six ASCII digits, no whitespace. Reject before spawning or consuming a challenge. Send only to a matching writable child, otherwise start a new call without the code. | Boundary tests; synthetic pending child |
+| `label` | create | `src/index.ts:execute` → `parse_text`, `cmd_create` | Optional string, at most 128 code points before trimming. Reject NUL and unpaired surrogates. Blank defaults to `OpenClaw`. | Boundary tests |
+| `note` | create | `src/index.ts:execute` → `parse_text`, `cmd_create` | Optional string, at most 1,024 code points before trimming. Same character checks as label. Blank defaults to `Created by OpenClaw`. | Boundary tests |
+| `alias` | delete | `src/index.ts:execute` → `parse_text`, `cmd_delete` | Required string, at most 320 code points including outer spaces. Require a nonempty ID or two nonempty parts separated by one @; no internal whitespace, controls or unpaired surrogates. Look up emails case-insensitively. Confirmation remains descriptive only. | Boundary tests |
+| `limit` | list | `src/index.ts:execute` → `parse_limit`, `cmd_list` | Optional integer 1–1,000. CLI requires at most four ASCII digits in range. Reject rather than clamp. Omitted means all; applied after loading and filtering. | Boundary tests |
 | `includeInactive` | list | `src/index.ts:execute` → `bin/icloud_hme.py:cmd_list` | Optional boolean; truthy sets a flag. Otherwise filter on isActive (missing defaults to active); no handler type check. | None |
 | `appleId` | OpenClaw config | `src/index.ts:runHelper`, `helperEnv` | Optional string in both schemas; falsy fails before spawn. Trim and lowercase for challenge key; pass original to child. No email or length validation. | None |
 | `password` | OpenClaw config | `src/index.ts:helperEnv` | Optional string marked sensitive in `openclaw.plugin.json`; omitted becomes empty. No size check; session failure handled below. | None |
@@ -43,8 +45,8 @@ The launcher evidence below refers to `src/launcher.test.ts` (fresh setup only).
 | `OPENCLAW_ICLOUD_ALIAS_HOME`, HOME | Environment and OS home lookup | `bin/icloud_hme.py:get_home`, `get_api` | Defaults to ~/.openclaw/icloud-alias. No confinement or symlink check; creates cookies subdirectory and chmods home to 0700. Filesystem errors propagate. | None |
 | Cached cookies and session data | Local cookies directory under selected home | `bin/icloud_hme.py:get_api` → PyiCloudService | Library reads cache; no plugin file size, ownership, path or schema validation. Constructor errors follow sign-in handling below. | None |
 | Command and options | Spawn argv or direct CLI | `bin/icloud-hme:exec` → `bin/icloud_hme.py:main` | Quoted forwarding. argparse requires status, list, create or delete; rejects unknown options and missing required values with exit 2. Per-command values above. | None |
-| `--code` and `--wait-code` | Helper CLI | `bin/icloud_hme.py:main`, `ensure_authenticated` | Nonempty direct code takes precedence and is stripped without format checks. Otherwise wait flag selects stdin; neither returns 2fa_required when challenged. | None |
-| 2FA code line | Child stdin | `bin/icloud_hme.py:read_code_line`, `ensure_authenticated` | Wait up to 600 seconds for readiness, not a complete line. Unbounded readline; timeout, EOF or stripped blank fails. No digit check; validation delegated to service. | None |
+| `--code` and `--wait-code` | Helper CLI | `bin/icloud_hme.py:parse_code`, `ensure_authenticated` | A supplied code must be exactly six ASCII digits before account access. It takes precedence over waiting; otherwise wait selects stdin. Invalid CLI arguments exit 2 without echoing values. | Boundary tests |
+| 2FA code line | Child stdin | `bin/icloud_hme.py:read_code_line` | Readiness timeout 600 seconds, not a completion deadline. Read at most seven characters including an optional newline. Require six ASCII digits before service validation. Timeout, EOF without a code and malformed lines fail. | Boundary tests; synthetic timeout in `src/diagnostics.test.ts` |
 | JSON results | Helper stdout | `src/index.ts:startHelper`, `tryParse`, `failOnError`, `summarizeAlias` | Buffer UTF-8 lines without size cap; skip malformed JSON and nonobjects, accept arrays. First parsed object may open a challenge; missing final result fails. Error status throws; no full schema check. Non-array list becomes empty; nonobject aliases dropped or null. | None |
 | Diagnostics and child termination | Helper stderr and process events | `src/index.ts:startHelper` | Keep last 4,000 characters; close without parsed output rejects with last two trimmed lines or fallback. Spawn errors reject before settlement. Exit code not checked; no final response deadline. | None |
 
@@ -79,7 +81,7 @@ commands and exercise the boundary without credentials or network access.
 
 ## Manual verification of the runtime rows (#38)
 
-Static comparison only. To repeat it, start from the declarations and reads
+Historical snapshot at #38; the rows above reflect subsequent changes. To repeat the comparison, start from the declarations and reads
 below, match each input to a row above, then follow the reader through its
 failure branches. Check test assertions separately from schema declarations.
 

@@ -3,10 +3,49 @@ import type { Readable, Writable } from "node:stream";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 import { Type, type TSchema } from "typebox";
+import { Check } from "typebox/value";
+import limits from "../bin/input-limits.json" with { type: "json" };
 import { defineToolPlugin, type ToolPluginToolDefinition, type DefineToolPluginOptions } from "openclaw/plugin-sdk/tool-plugin";
 
 const pluginRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const helper = path.join(pluginRoot, "bin", "icloud-hme");
+
+// Reject NUL and unpaired surrogates before converting strings to process arguments.
+const textPattern = String.raw`^[^\x00\ud800-\udfff]*$`;
+const aliasPart = String.raw`[^\s@\x00-\x1f\x7f-\x9f\ud800-\udfff]+`;
+const inputs = {
+  verificationCode: Type.String({
+    minLength: limits.codeDigits,
+    maxLength: limits.codeDigits,
+    pattern: "^[0-9]+$",
+    description: "Six-digit Apple two-factor code, if 2fa_required was returned.",
+  }),
+  label: Type.String({
+    maxLength: limits.label,
+    pattern: textPattern,
+    description: "Short label for the alias, e.g. the service it is for (default OpenClaw).",
+  }),
+  note: Type.String({
+    maxLength: limits.note,
+    pattern: textPattern,
+    description: "Optional note stored with the alias.",
+  }),
+  alias: Type.String({
+    minLength: 1,
+    maxLength: limits.alias,
+    pattern: `^ *${aliasPart}(?:@${aliasPart})? *$`,
+    description: "Alias email address or anonymousId to delete.",
+  }),
+  limit: Type.Integer({
+    minimum: 1,
+    maximum: limits.limit,
+    description: "Optional maximum aliases to return (default: all).",
+  }),
+};
+
+function checkInput(field: keyof typeof inputs, value: unknown): void {
+  if (!Check(inputs[field], value)) throw new Error(`Invalid ${field}.`);
+}
 
 type AliasConfig = {
   appleId?: string;
@@ -148,18 +187,18 @@ async function runHelper(
   config: AliasConfig,
   verificationCode?: string,
 ): Promise<HelperResult> {
+  if (verificationCode !== undefined) checkInput("verificationCode", verificationCode);
   if (!config.appleId) {
     throw new Error("iCloud is not configured. Set appleId and password in the icloud-alias plugin config, then retry.");
   }
   const accountKey = config.appleId.trim().toLowerCase();
   const key = `${accountKey}|${command}`;
-  const code = verificationCode?.replace(/\s+/g, "");
 
-  if (code) {
+  if (verificationCode !== undefined) {
     const pending = pendingByKey.get(key);
     if (pending && pending.child.exitCode === null && pending.child.stdin.writable) {
       pendingByKey.delete(key);
-      pending.child.stdin.write(`${code}\n`);
+      pending.child.stdin.write(`${verificationCode}\n`);
       pending.child.stdin.end();
       const result = await pending.final;
       if (!result) {
@@ -229,19 +268,21 @@ export default defineToolPlugin({
       description:
         "Create a new iCloud+ Hide My Email (private) email alias and reserve it with a label. First call (no code) requests an Apple 2FA code and returns 2fa_required; ask the user for the 6-digit code shown on their trusted Apple device, then call again with verificationCode. If status is invalid_code, ask for a fresh code. Never invent a code.",
       parameters: Type.Object({
-        label: Type.Optional(
-          Type.String({ description: "Short label for the alias, e.g. the service it is for (default OpenClaw)." }),
-        ),
-        note: Type.Optional(Type.String({ description: "Optional note stored with the alias." })),
-        verificationCode: Type.Optional(
-          Type.String({ description: "Six-digit Apple two-factor code, when the previous attempt returned 2fa_required." }),
-        ),
+        label: Type.Optional(inputs.label),
+        note: Type.Optional(inputs.note),
+        verificationCode: Type.Optional(inputs.verificationCode),
       }),
       workspaceAccess: false,
       execute: async ({ label, note, verificationCode }, config) => {
         const args: string[] = [];
-        if (label) args.push("--label", label);
-        if (note) args.push("--note", note);
+        if (label !== undefined) {
+          checkInput("label", label);
+          args.push(`--label=${label}`);
+        }
+        if (note !== undefined) {
+          checkInput("note", note);
+          args.push(`--note=${note}`);
+        }
         const result = await runHelper("create", args, config, verificationCode);
         if (result.status === "created") {
           return {
@@ -261,12 +302,13 @@ export default defineToolPlugin({
       description:
         "Permanently delete an iCloud+ Hide My Email alias by email address or anonymousId. Irreversible: only call when the user explicitly asks to delete that specific alias, and confirm it first.",
       parameters: Type.Object({
-        alias: Type.String({ description: "Alias email address or anonymousId to delete." }),
-        verificationCode: Type.Optional(Type.String({ description: "Six-digit Apple two-factor code, if 2fa_required was returned." })),
+        alias: inputs.alias,
+        verificationCode: Type.Optional(inputs.verificationCode),
       }),
       workspaceAccess: false,
       execute: async ({ alias, verificationCode }, config) => {
-        const result = await runHelper("delete", ["--alias", alias], config, verificationCode);
+        checkInput("alias", alias);
+        const result = await runHelper("delete", [`--alias=${alias}`], config, verificationCode);
         if (result.status === "deleted") {
           return { status: "deleted", anonymousId: result.anonymousId, email: result.email };
         }
@@ -280,13 +322,16 @@ export default defineToolPlugin({
         "List existing iCloud+ Hide My Email aliases with email, label, note, active state and id. Read-only. If the result is 2fa_required, ask the user for the code and retry with verificationCode.",
       parameters: Type.Object({
         includeInactive: Type.Optional(Type.Boolean({ description: "Include deactivated aliases (default false)." })),
-        limit: Type.Optional(Type.Integer({ minimum: 1, description: "Optional maximum aliases to return (default: all)." })),
-        verificationCode: Type.Optional(Type.String({ description: "Six-digit Apple two-factor code, if 2fa_required was returned." })),
+        limit: Type.Optional(inputs.limit),
+        verificationCode: Type.Optional(inputs.verificationCode),
       }),
       workspaceAccess: false,
       execute: async ({ includeInactive, limit, verificationCode }, config) => {
         const args: string[] = [];
-        if (limit !== undefined) args.push("--limit", String(Math.max(limit, 1)));
+        if (limit !== undefined) {
+          checkInput("limit", limit);
+          args.push("--limit", String(limit));
+        }
         if (includeInactive) args.push("--include-inactive");
         const result = await runHelper("list", args, config, verificationCode);
         if (result.status !== "ok") return result;
@@ -300,7 +345,7 @@ export default defineToolPlugin({
       description:
         "Check whether the configured iCloud account is signed in and whether Hide My Email is reachable. Returns ready, 2fa_required or an error. Read-only.",
       parameters: Type.Object({
-        verificationCode: Type.Optional(Type.String({ description: "Six-digit Apple two-factor code, if 2fa_required was returned." })),
+        verificationCode: Type.Optional(inputs.verificationCode),
       }),
       workspaceAccess: false,
       execute: async ({ verificationCode }, config) => {
