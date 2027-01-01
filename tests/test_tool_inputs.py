@@ -1,5 +1,7 @@
 """Offline contract tests for the helper's command-line and stdin readers."""
 
+from __future__ import annotations
+
 import contextlib
 import io
 import sys
@@ -10,7 +12,7 @@ import icloud_hme as helper
 
 
 class ToolInputs(unittest.TestCase):
-    def setUp(self):
+    def setUp(self) -> None:
         # Keep the isolated interpreter's startup path free of asyncio and unittest.mock.
         for module, attr in (
             (helper, "get_api"),
@@ -22,7 +24,7 @@ class ToolInputs(unittest.TestCase):
         helper.get_api = lambda: self.fail("account access")
         helper.select.select = lambda readers, *_: (readers, [], [])
 
-    def test_reject_before_account_access(self):
+    def test_reject_before_account_access(self) -> None:
         bad = [
             ["status", "--code", "12345"],
             ["list", "--code", "1234567"],
@@ -51,7 +53,7 @@ class ToolInputs(unittest.TestCase):
                 self.assertEqual(result.exception.code, 2)
                 self.assertEqual(error.getvalue(), "Invalid iCloud helper arguments.\n")
 
-    def test_valid_boundaries_and_defaults(self):
+    def test_valid_boundaries_and_defaults(self) -> None:
         parser = helper.build_parser()
         create = parser.parse_args(["create", "--label=" + "😀" * 128, "--note=" + "a" * 1024])
         self.assertEqual(create.label, "😀" * 128)
@@ -66,14 +68,14 @@ class ToolInputs(unittest.TestCase):
         self.assertIsNone(parser.parse_args(["list"]).limit)
         self.assertEqual(parser.parse_args(["status", "--code", "012345"]).code, "012345")
 
-    def read_code(self, line):
+    def read_code(self, line: str) -> str | None:
         sys.stdin = io.StringIO(line)
         try:
             return helper.read_code_line()
         finally:
             self.assertLessEqual(sys.stdin.tell(), 7)
 
-    def test_stdin(self):
+    def test_stdin(self) -> None:
         self.assertEqual(self.read_code("012345\n"), "012345")
         self.assertEqual(self.read_code(""), None)
         for line in ("12345\n", " 123456\n", "１２３４５６\n", "1" * 10000):
@@ -83,7 +85,7 @@ class ToolInputs(unittest.TestCase):
                 output.getvalue(), '{"status": "error", "error": "Invalid verificationCode."}\n'
             )
 
-    def test_generated_inputs(self):
+    def test_generated_inputs(self) -> None:
         parser = helper.build_parser()
         options = [
             ("status", "code"),
