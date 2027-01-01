@@ -133,8 +133,8 @@ def read_code_line(timeout: float = 600) -> str | None:
     ready, _, _ = select.select([sys.stdin], [], [], timeout)
     if not ready:
         return None
-    # One terminator slot plus a lookahead so a long line cannot pass as a valid prefix.
-    line = sys.stdin.readline(CODE_DIGITS + 2)
+    # Read one extra character so a long line cannot pass as a valid prefix.
+    line = sys.stdin.readline(CODE_DIGITS + 1)
     if not line:
         return None
     code = line.removesuffix("\n")

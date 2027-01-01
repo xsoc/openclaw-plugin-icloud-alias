@@ -4,13 +4,24 @@ import contextlib
 import io
 import sys
 import unittest
-from unittest.mock import patch
 
 sys.path.insert(0, "bin")
 import icloud_hme as helper
 
 
 class ToolInputs(unittest.TestCase):
+    def setUp(self):
+        # Keep the isolated interpreter's startup path free of asyncio and unittest.mock.
+        for module, attr in (
+            (helper, "get_api"),
+            (helper.select, "select"),
+            (sys, "argv"),
+            (sys, "stdin"),
+        ):
+            self.addCleanup(setattr, module, attr, getattr(module, attr))
+        helper.get_api = lambda: self.fail("account access")
+        helper.select.select = lambda readers, *_: (readers, [], [])
+
     def test_reject_before_account_access(self):
         bad = [
             ["status", "--code", "12345"],
@@ -29,11 +40,10 @@ class ToolInputs(unittest.TestCase):
             ["delete", "--alias", "a@"],
         ]
         bad.extend(["list", "--limit", v] for v in ("0", "-1", "1.5", "1001", "1_0", "1" * 5000))
-        with patch.object(helper, "get_api", side_effect=AssertionError("account access")):
-            for args in bad:
+        for args in bad:
+            with self.subTest(command=args[0], option=args[1]):
+                sys.argv = ["fixture", *args]
                 with (
-                    self.subTest(command=args[0], option=args[1]),
-                    patch.object(sys, "argv", ["fixture", *args]),
                     contextlib.redirect_stderr(io.StringIO()) as error,
                     self.assertRaises(SystemExit) as result,
                 ):
@@ -57,24 +67,21 @@ class ToolInputs(unittest.TestCase):
         self.assertEqual(parser.parse_args(["status", "--code", "012345"]).code, "012345")
 
     def read_code(self, line):
-        stream = io.StringIO(line)
-        with (
-            patch.object(sys, "stdin", stream),
-            patch.object(helper.select, "select", return_value=([stream], [], [])),
-        ):
-            try:
-                return helper.read_code_line()
-            finally:
-                self.assertLessEqual(stream.tell(), 8)
+        sys.stdin = io.StringIO(line)
+        try:
+            return helper.read_code_line()
+        finally:
+            self.assertLessEqual(sys.stdin.tell(), 7)
 
     def test_stdin(self):
         self.assertEqual(self.read_code("012345\n"), "012345")
         self.assertEqual(self.read_code(""), None)
-        with patch.object(helper, "emit") as emit:
-            for line in ("12345\n", " 123456\n", "１２３４５６\n", "1" * 10000):
-                with self.assertRaises(SystemExit):
-                    self.read_code(line)
-                emit.assert_called_with({"status": "error", "error": "Invalid verificationCode."})
+        for line in ("12345\n", " 123456\n", "１２３４５６\n", "1" * 10000):
+            with contextlib.redirect_stdout(io.StringIO()) as output, self.assertRaises(SystemExit):
+                self.read_code(line)
+            self.assertEqual(
+                output.getvalue(), '{"status": "error", "error": "Invalid verificationCode."}\n'
+            )
 
     def test_generated_inputs(self):
         parser = helper.build_parser()
@@ -85,15 +92,18 @@ class ToolInputs(unittest.TestCase):
             ("delete", "alias"),
             ("list", "limit"),
         ]
-        with contextlib.redirect_stderr(io.StringIO()), patch.object(helper, "emit"):
+        with contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
             for i in range(2000):
-                pad = str(i) * (i % 300)
+                pad = "😀" * (i % 128)
+                malformed = (pad + "\0" + str(i), str(i) + "\ud800", "x" * (1025 + i))
+                numbers = (str(i + 1001), str(-i), str(i) + ".5")
                 for command, name in options:
-                    value = str(i + 1001) if name == "limit" else pad + "\0" + str(i)
+                    cases = numbers if name == "limit" else malformed
+                    value = cases[i % len(cases)]
                     with self.assertRaises(SystemExit):
                         parser.parse_args([command, f"--{name}={value}"])
                 with self.assertRaises(SystemExit):
-                    self.read_code(pad + "x\n")
+                    self.read_code(str(i) + pad + "x\n")
 
 
 if __name__ == "__main__":
