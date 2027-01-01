@@ -61,17 +61,25 @@ it("uses a fixed error when the process cannot start", async () => {
 });
 
 it("keeps Python validation and timeout failures independent of exception text", () => {
-  const result = spawnSync("python3", ["-I", "-c", `
-import argparse, runpy
-from unittest.mock import Mock
-helper = runpy.run_path("bin/icloud_hme.py")
-api = Mock(requires_2fa=True)
-api.validate_2fa_code.side_effect = ValueError("fixture-detail")
-auth = helper["ensure_authenticated"]
-helper["emit"](auth(api, argparse.Namespace(wait_code=False, code="fixture")))
-auth.__globals__["read_code_line"] = lambda: None
-api.two_factor_delivery_method = api.two_factor_delivery_notice = None
-auth(api, argparse.Namespace(wait_code=True, code=""))
+  const result = spawnSync("python3", ["-I", "-S", "-B", "-c", `
+import argparse, sys
+sys.path.append("bin")
+import icloud_hme as helper
+
+# Avoid importing unittest.mock and asyncio on the timed startup path.
+class Challenge:
+    requires_2fa = True
+
+    def validate_2fa_code(self, code):
+        raise ValueError("fixture-detail")
+
+    def request_2fa_code(self):
+        return True
+
+api = Challenge()
+helper.emit(helper.ensure_authenticated(api, argparse.Namespace(wait_code=False, code="fixture")))
+helper.read_code_line = lambda: None
+helper.ensure_authenticated(api, argparse.Namespace(wait_code=True, code=""))
 `], { encoding: "utf8", env: { PATH: process.env.PATH } });
   expect(result.status).toBe(1);
   expect(result.stderr).toBe("");
