@@ -91,9 +91,10 @@ it("keeps the new venv private at interpreter startup even with a permissive uma
   const sandbox = mkdtempSync(join(tmpdir(), "alias permissions "));
   try {
     symlinkSync("/usr/bin/dirname", join(sandbox, "dirname"));
+    symlinkSync(process.execPath, join(sandbox, "node"));
     const python = join(sandbox, "python");
     writeFileSync(python, `#!/bin/bash
-exec "$NODE" -e '
+exec node -e '
   const fs = require("node:fs");
   const mode = fs.statSync(process.argv[1]).mode;
   fs.writeFileSync("target.mode", String(mode));
@@ -104,7 +105,6 @@ exec "$NODE" -e '
       cwd: sandbox,
       env: {
         PATH: sandbox,
-        NODE: process.execPath,
         OPENCLAW_ICLOUD_ALIAS_PYTHON: python,
         OPENCLAW_ICLOUD_ALIAS_VENV: join(sandbox, "new venv"),
       },

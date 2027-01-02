@@ -49,7 +49,19 @@ function checkInput(field, value) {
 // call, with the code piped to its stdin.
 const pendingByKey = new Map();
 function helperEnv(config) {
-    const env = { ...process.env };
+    // The gateway also holds credentials for unrelated services.
+    const env = Object.create(null);
+    for (const key of [
+        "PATH",
+        "HOME",
+        "OPENCLAW_ICLOUD_ALIAS_HOME",
+        "OPENCLAW_ICLOUD_ALIAS_VENV",
+        "OPENCLAW_ICLOUD_ALIAS_PYTHON",
+    ]) {
+        const value = process.env[key];
+        if (value !== undefined)
+            env[key] = value;
+    }
     env.ICLOUD_APPLE_ID = config.appleId ?? "";
     env.ICLOUD_PASSWORD = config.password ?? "";
     env.ICLOUD_CHINA_MAINLAND = config.chinaMainland ? "1" : "0";

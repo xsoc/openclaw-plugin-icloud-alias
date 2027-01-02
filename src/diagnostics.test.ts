@@ -21,7 +21,7 @@ type Tool = {
 };
 const status = (entry as unknown as Tool[]).find((tool) => tool.name === "icloud_alias_status")!;
 
-function start(args: { verificationCode?: string } = {}) {
+function start(args: { verificationCode?: string } = {}, config: object = { appleId: "fixture" }) {
   const child = Object.assign(new EventEmitter(), {
     stdout: new PassThrough(),
     stderr: new PassThrough(),
@@ -30,12 +30,45 @@ function start(args: { verificationCode?: string } = {}) {
     kill: vi.fn(),
   });
   vi.mocked(spawn).mockReturnValueOnce(child as unknown as ReturnType<typeof spawn>);
-  const result = status.execute(args, { appleId: "fixture" });
+  const result = status.execute(args, config);
   expect(spawn).toHaveBeenLastCalledWith(
     expect.stringMatching(/icloud-hme$/), ["status", "--wait-code"], expect.anything(),
   );
   return { child, result };
 }
+
+it("passes only launcher paths and configured account settings to the helper", async () => {
+  const paths = {
+    PATH: "/fixture/bin",
+    HOME: "/fixture/home",
+    OPENCLAW_ICLOUD_ALIAS_HOME: "/fixture/session",
+    OPENCLAW_ICLOUD_ALIAS_VENV: "/fixture/venv",
+    OPENCLAW_ICLOUD_ALIAS_PYTHON: "/fixture/python",
+  };
+  try {
+    for (const [key, value] of Object.entries(paths)) vi.stubEnv(key, value);
+    for (const key of ["OPENCLAW_GATEWAY_TOKEN", "OTHER_KEY", "PIP_INDEX_URL", "BASH_ENV",
+      "PYTHONPATH", "ICLOUD_APPLE_ID", "ICLOUD_PASSWORD", "ICLOUD_CHINA_MAINLAND"]) {
+      vi.stubEnv(key, "ambient");
+    }
+    const { child, result } = start({}, { appleId: "fixture", password: "synthetic", chinaMainland: true });
+    child.stdout.end('{"status":"ready"}');
+    child.emit("close", 0);
+    await result;
+    const env = vi.mocked(spawn).mock.calls.at(-1)![2]?.env;
+    const expected = {
+      ...paths,
+      ICLOUD_APPLE_ID: "fixture",
+      ICLOUD_PASSWORD: "synthetic",
+      ICLOUD_CHINA_MAINLAND: "1",
+    };
+    // Check names first so a regression never prints unrelated environment values.
+    expect(Object.keys(env!).sort()).toEqual(Object.keys(expected).sort());
+    expect(env).toEqual(expected);
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
 
 it("keeps successful status output", async () => {
   const { child, result } = start();
