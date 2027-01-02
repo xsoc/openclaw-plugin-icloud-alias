@@ -459,5 +459,60 @@ class DeleteResult(MutationCommand):
             self.check_unconfirmed({"anonymousId": f"fixture{i}"})
 
 
+class UnavailableAccount:
+    requires_2fa = False
+    requires_2sa = False
+
+    def __init__(self, reason: str) -> None:
+        self.reason = reason
+
+    @property
+    def hidemyemail(self) -> list[object]:
+        raise RuntimeError(self.reason)
+
+
+class StatusLookup(unittest.TestCase):
+    def setUp(self) -> None:
+        self.addCleanup(setattr, helper, "get_api", helper.get_api)
+        self.args = helper.build_parser().parse_args(["status"])
+
+    def test_ready_reports_alias_count(self) -> None:
+        helper.get_api = lambda: SimpleNamespace(
+            requires_2fa=False, requires_2sa=False, hidemyemail=[object(), object()]
+        )
+        with contextlib.redirect_stdout(io.StringIO()) as output:
+            helper.cmd_status(self.args)
+        self.assertEqual(json.loads(output.getvalue()), {"status": "ready", "aliasCount": 2})
+
+    def test_service_lookup_errors(self) -> None:
+        subscription = (
+            "Hide My Email is not available for this Apple ID. It requires an iCloud+ subscription."
+        )
+        for reason, expected in (
+            ("Not available", subscription),
+            ("Not activated", subscription),
+            ("private fixture", "Could not open the Hide My Email service."),
+        ):
+            with self.subTest(reason=reason):
+                account = UnavailableAccount(reason)
+                self.check_status_error(account, expected)
+
+    def test_count_error(self) -> None:
+        account = SimpleNamespace(requires_2fa=False, requires_2sa=False, hidemyemail=object())
+        self.check_status_error(account, "Hide My Email is not available.")
+
+    def check_status_error(self, account: object, expected: str) -> None:
+        helper.get_api = lambda: account
+        with (
+            contextlib.redirect_stdout(io.StringIO()) as output,
+            contextlib.redirect_stderr(io.StringIO()) as err,
+            self.assertRaises(SystemExit) as result,
+        ):
+            helper.cmd_status(self.args)
+        self.assertEqual(result.exception.code, 1)
+        self.assertEqual(err.getvalue(), "")
+        self.assertEqual(json.loads(output.getvalue()), {"status": "error", "error": expected})
+
+
 if __name__ == "__main__":
     unittest.main()
