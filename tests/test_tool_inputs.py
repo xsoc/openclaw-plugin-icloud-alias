@@ -176,59 +176,159 @@ class AuthState(unittest.TestCase):
                 self.assertEqual(pending["status"], "2fa_failed" if initial else "error")
 
 
+class CreateService:
+    email = "alias@example.invalid"
+
+    def __init__(self) -> None:
+        self.reservation: object = {"anonymousId": "fixture", "private": "discard"}
+        self.reserved: list[str] = []
+        self.records: list[object] = [{"hme": "other@example.invalid"}]
+        self.lookups = 0
+
+    def generate(self) -> str:
+        return self.email
+
+    def reserve(self, address: str, label: str, note: str) -> object:
+        self.reserved.append(address)
+        return self.reservation
+
+    def __iter__(self) -> Iterator[object]:
+        self.lookups += 1
+        for record in self.records:
+            if isinstance(record, Exception):
+                raise record
+            yield record
+
+
 class CreateLookup(unittest.TestCase):
-    def test_post_create_lookup(self) -> None:
-        email = "alias@example.invalid"
-        match = {"hme": email, "anonymousId": "fixture"}
-        warning = "The address was reserved, but the alias details could not be retrieved."
+    def setUp(self) -> None:
         self.addCleanup(setattr, helper, "get_api", helper.get_api)
-        args = helper.build_parser().parse_args(["create"])
+        self.args = helper.build_parser().parse_args(["create"])
 
-        class Service:
-            def __init__(self, outcome: str) -> None:
-                self.outcome = outcome
-                self.reserved: list[str] = []
+    def create(self, service: CreateService, *, error: bool = False) -> dict[str, object]:
+        helper.get_api = lambda: SimpleNamespace(
+            requires_2fa=False, requires_2sa=False, hidemyemail=service
+        )
+        with (
+            contextlib.redirect_stdout(io.StringIO()) as out,
+            contextlib.redirect_stderr(io.StringIO()) as err,
+        ):
+            if error:
+                with self.assertRaises(SystemExit) as exit_status:
+                    helper.cmd_create(self.args)
+                self.assertEqual(exit_status.exception.code, 1)
+            else:
+                helper.cmd_create(self.args)
+        self.assertEqual(err.getvalue(), "")
+        self.assertEqual(service.lookups, 0 if error else 1)
+        return json.loads(out.getvalue())
 
-            def generate(self) -> str:
-                return email
-
-            def reserve(self, address: str, label: str, note: str) -> bool:
-                self.reserved.append(address)
-                return True
-
-            def __iter__(self) -> Iterator[dict[str, str]]:
-                yield {"hme": "other@example.invalid"}
-                if self.outcome == "failure":
-                    raise RuntimeError("private fixture")
-                if self.outcome == "match":
-                    yield match
-
-        for outcome in ("failure", "no match", "match"):
+    def test_post_create_lookup(self) -> None:
+        email = CreateService.email
+        match = {"hme": email, "anonymousId": "fixture"}
+        details = {
+            **match,
+            "label": "test",
+            "note": "note",
+            "isActive": True,
+            "createTimestamp": 123,
+        }
+        for outcome, records, expected in (
+            ("failure", [RuntimeError("private fixture")], None),
+            ("no match", [], None),
+            ("match", [match], match),
+            ("details", [{**details, "private": ["discard"]}], details),
+        ):
             with self.subTest(outcome=outcome):
-                service = Service(outcome)
-                account = SimpleNamespace(
-                    requires_2fa=False, requires_2sa=False, hidemyemail=service
-                )
-                helper.get_api = lambda account=account: account
-                with (
-                    contextlib.redirect_stdout(io.StringIO()) as out,
-                    contextlib.redirect_stderr(io.StringIO()) as err,
-                ):
-                    helper.cmd_create(args)
-                self.assertEqual(err.getvalue(), "")
-                self.assertEqual(service.reserved, [email])
+                service = CreateService()
+                service.records.extend(records)
                 self.assertEqual(
-                    json.loads(out.getvalue()),
+                    self.create(service),
                     {
                         "status": "created",
                         "email": email,
-                        "label": args.label,
-                        "note": args.note,
-                        "alias": match if outcome == "match" else None,
-                        "reservation": True,
-                        **({"message": warning} if outcome == "failure" else {}),
+                        "label": self.args.label,
+                        "note": self.args.note,
+                        "alias": expected,
+                        "reservation": {"anonymousId": "fixture"},
+                        **({"message": self.warning} if outcome == "failure" else {}),
                     },
                 )
+                self.assertEqual(service.reserved, [email])
+
+    warning = "The address was reserved, but the alias details could not be retrieved."
+
+    def test_unconfirmed_reservation(self) -> None:
+        for payload in (
+            None,
+            False,
+            True,
+            [],
+            {},
+            {"error": "private"},
+            {"anonymousId": ""},
+            {"anonymousId": 1},
+            {"anonymousId": " "},
+            {"anonymousId": "x" * 321},
+            {"anonymousId": "id", "hme": "other@example.invalid"},
+        ):
+            with self.subTest(payload=payload):
+                self.check_unconfirmed(payload)
+
+    def check_unconfirmed(self, payload: object) -> None:
+        service = CreateService()
+        service.reservation = payload
+        self.assertEqual(
+            self.create(service, error=True),
+            {"status": "error", "error": "iCloud could not confirm the Hide My Email reservation."},
+        )
+        self.assertEqual(service.reserved, [service.email])
+
+    def check_bad_lookup(self, record: object) -> None:
+        service = CreateService()
+        service.records.append(record)
+        self.assertEqual(
+            self.create(service),
+            {
+                "status": "created",
+                "email": service.email,
+                "label": self.args.label,
+                "note": self.args.note,
+                "alias": None,
+                "reservation": {"anonymousId": "fixture"},
+                "message": self.warning,
+            },
+        )
+        self.assertEqual(service.reserved, [service.email])
+
+    def test_invalid_lookup(self) -> None:
+        match = {"hme": CreateService.email, "anonymousId": "fixture"}
+        for record in (
+            None,
+            {},
+            {"hme": []},
+            {"hme": "not an address"},
+            {**match, "anonymousId": "different"},
+            {**match, "label": "x" * 129},
+            {**match, "note": {}},
+            {**match, "isActive": 1},
+            {**match, "createdAt": -1},
+            {**match, "createTimestamp": 2**53},
+        ):
+            with self.subTest(record=record):
+                self.check_bad_lookup(record)
+
+    def test_generated_results(self) -> None:
+        for i in range(2000):
+            invalid = ("x" * (321 + i), f"id{i}\x00", f"id{i}\ud800")[i % 3]
+            self.check_unconfirmed({"anonymousId": invalid})
+            self.check_bad_lookup(
+                {"hme": CreateService.email, "anonymousId": "fixture", "label": invalid}
+            )
+            service = CreateService()
+            service.email = invalid + "@example.invalid"
+            self.assertEqual(self.create(service, error=True)["status"], "error")
+            self.assertEqual(service.reserved, [])
 
 
 if __name__ == "__main__":
