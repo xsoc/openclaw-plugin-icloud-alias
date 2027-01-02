@@ -464,3 +464,12 @@ optional and bundled packages. Licences are the declarations for those versions.
 | yoctocolors | `node_modules/yoctocolors` | 2.2.0 | MIT | [npm](https://www.npmjs.com/package/yoctocolors/v/2.2.0) |
 | zod | `node_modules/zod` | 4.6.7 | MIT | [npm](https://www.npmjs.com/package/zod/v/4.6.7) |
 | zod-to-json-schema | `node_modules/zod-to-json-schema` | 3.25.2 | ISC | [npm](https://www.npmjs.com/package/zod-to-json-schema/v/3.25.2) |
+
+## Model checking
+
+The [TLC decision record](docs/decisions/002-tlc.md) explains why the local
+gate requires this tool. The plugin does not ship it.
+
+| Name | Where | Version | Licence | Source |
+| --- | --- | --- | --- | --- |
+| tla2tools.jar (TLC) | Local gate, pinned in `standards/common/tools.env` | v1.7.4 | [MIT](https://github.com/tlaplus/tlaplus/blob/v1.7.4/LICENSE) | [Official TLA+ release](https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar) |

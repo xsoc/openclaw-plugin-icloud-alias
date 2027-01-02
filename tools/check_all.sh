@@ -80,6 +80,7 @@ standards_checks() {
 	local result=0
 	cmp standards/common/templates/issue.md .github/ISSUE_TEMPLATE/issue.md || result=1
 	common_checks || result=1
+	standards/common/tla/check_tla.sh spec || result=1
 	return "$result"
 }
 

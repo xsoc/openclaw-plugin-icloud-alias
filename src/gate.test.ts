@@ -20,6 +20,10 @@ beforeEach(() => {
   fixture("standards/VERSION", `tag: v1.2.0\ncommit: ${commit}\n`);
   fixture("standards/sync.sh", "#!/bin/bash\nexit 0\n");
   fixture("standards/common/templates/issue.md", "");
+  fixture("standards/common/tla/check_tla.sh", `#!/bin/bash
+echo "tlc $1" >> calls
+test "$FAIL" != tlc
+`);
   fixture(".github/ISSUE_TEMPLATE/issue.md", "");
   fixture("standards/common/lint/lib.sh", `
 MIN_SHELLCHECK=1 EXACT_BANDIT=1 MIN_GITLEAKS=1 MIN_OSV_SCANNER=1 EXACT_ZIZMOR=1
@@ -120,4 +124,10 @@ it.each(["0", "1"])("never fetches on hosted CI (required=%s)", (required) => {
   expect(output).toContain("skipped: standards are checked on the Mac");
   expect(calls).not.toContain("git ");
   if (required === "0") expect(calls).toContain("npm test");
+});
+
+it("propagates a model check failure", () => {
+  const { status, calls } = run({ FAIL: "tlc" });
+  expect(calls).toContain("tlc spec");
+  expect(status).toBe(1);
 });
