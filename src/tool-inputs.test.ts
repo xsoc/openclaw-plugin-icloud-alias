@@ -1,6 +1,7 @@
-import { spawn, spawnSync } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { PassThrough } from "node:stream";
+import { promisify } from "node:util";
 import { Check } from "typebox/value";
 import type { TSchema } from "typebox";
 import { beforeEach, expect, it, vi } from "vitest";
@@ -126,10 +127,16 @@ it.each([
   expect(spawn).not.toHaveBeenCalled();
 });
 
-it("validates direct CLI options and bounded stdin with no service or session", () => {
-  const result = spawnSync("python3", ["-I", "-S", "-B", "-X", "utf8", "tests/test_tool_inputs.py"], {
+// This case runs the entire Python suite, including generated cases. Give the
+// child its own deadline so a hang is terminated before Vitest times out.
+const pythonDeadlineMs = 120_000;
+
+it("validates direct CLI options and bounded stdin with no service or session", async () => {
+  const { stdout } = await promisify(execFile)("python3", [
+    "-I", "-S", "-B", "-X", "utf8", "tests/test_tool_inputs.py",
+  ], {
     encoding: "utf8", env: { PATH: process.env.PATH },
+    timeout: pythonDeadlineMs, killSignal: "SIGKILL",
   });
-  expect(result.status, result.stderr).toBe(0);
-  expect(result.stdout).toBe("");
-});
+  expect(stdout).toBe("");
+}, pythonDeadlineMs + 10_000);
