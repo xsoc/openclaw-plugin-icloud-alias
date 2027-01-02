@@ -30,6 +30,7 @@ LIMITS: dict[str, int] = json.loads(
     Path(__file__).with_name("input-limits.json").read_text("utf-8")
 )
 CODE_DIGITS = LIMITS["codeDigits"]
+MAX_SAFE_JS_INTEGER = (1 << 53) - 1
 ALIAS_PART = r"[^\s@\x00-\x1f\x7f-\x9f\ud800-\udfff\ufeff]+"
 
 
@@ -282,6 +283,60 @@ def cmd_list(args: argparse.Namespace) -> None:
     emit({"status": "ok", "aliases": aliases})
 
 
+def valid_address(value: object) -> bool:
+    return (
+        isinstance(value, str)
+        and len(value) <= LIMITS["alias"]
+        and re.fullmatch(rf"{ALIAS_PART}@{ALIAS_PART}", value) is not None
+    )
+
+
+def confirmed_id(reservation: object, email: str) -> str | None:
+    # pyicloud's CLI requires a nonempty anonymousId from reserve, not a truthy result.
+    if not isinstance(reservation, dict) or reservation.get("hme", email) != email:
+        return None
+    ident = reservation.get("anonymousId")
+    if (
+        not isinstance(ident, str)
+        or len(ident) > LIMITS["alias"]
+        or not re.fullmatch(ALIAS_PART, ident)
+    ):
+        return None
+    return ident
+
+
+def lookup_created_alias(
+    svc: HideMyEmailService, email: str, ident: str
+) -> dict[str, object] | None:
+    for item in svc:
+        if not isinstance(item, dict) or not valid_address(item.get("hme")):
+            raise ValueError("Invalid alias address")
+        if item["hme"] != email:
+            continue
+        if item.get("anonymousId") != ident:
+            raise ValueError("Inconsistent alias id")
+        alias: dict[str, object] = {"hme": email, "anonymousId": ident}
+        for field in ("label", "note"):
+            value = item.get(field)
+            if value is not None:
+                if not isinstance(value, str):
+                    raise ValueError("Invalid alias text")
+                alias[field] = parse_text(value, field=field)
+        active = item.get("isActive")
+        if active is not None:
+            if not isinstance(active, bool):
+                raise ValueError("Invalid alias state")
+            alias["isActive"] = active
+        for field in ("createdAt", "createTimestamp"):
+            timestamp = item.get(field)
+            if timestamp is not None:
+                if type(timestamp) is not int or not 0 <= timestamp <= MAX_SAFE_JS_INTEGER:
+                    raise ValueError("Invalid alias timestamp")
+                alias[field] = timestamp
+        return alias
+    return None
+
+
 def cmd_create(args: argparse.Namespace) -> None:
     api = get_api()
     pending = ensure_authenticated(api, args)
@@ -293,7 +348,7 @@ def cmd_create(args: argparse.Namespace) -> None:
         email = svc.generate()
     except Exception:
         fail("iCloud could not generate a new Hide My Email address.")
-    if not email:
+    if not valid_address(email):
         fail("iCloud did not return a generated Hide My Email address.")
     label = (args.label or "OpenClaw").strip() or "OpenClaw"
     note = (args.note or "Created by OpenClaw").strip() or "Created by OpenClaw"
@@ -301,24 +356,24 @@ def cmd_create(args: argparse.Namespace) -> None:
         reservation = svc.reserve(email, label, note)
     except Exception:
         fail("iCloud could not reserve the generated Hide My Email address.")
-    alias = None
+    ident = confirmed_id(reservation, email)
+    if ident is None:
+        fail("iCloud could not confirm the Hide My Email reservation.")
+    result: dict[str, object] = {
+        "status": "created",
+        "email": email,
+        "label": label,
+        "note": note,
+        "alias": None,
+        "reservation": {"anonymousId": ident},
+    }
     try:
-        for item in svc:
-            if item.get("hme") == email:
-                alias = item
-                break
+        result["alias"] = lookup_created_alias(svc, email, ident)
     except Exception:
-        pass
-    emit(
-        {
-            "status": "created",
-            "email": email,
-            "label": label,
-            "note": note,
-            "alias": alias,
-            "reservation": reservation,
-        }
-    )
+        result["message"] = (
+            "The address was reserved, but the alias details could not be retrieved."
+        )
+    emit(result)
 
 
 def cmd_delete(args: argparse.Namespace) -> None:
