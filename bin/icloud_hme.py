@@ -15,6 +15,7 @@ import re
 import select
 import sys
 import time
+from collections.abc import Callable
 from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, NoReturn
@@ -143,23 +144,24 @@ def read_code_line(timeout: float = 600) -> str | None:
     return code
 
 
+def read_auth_state(read: Callable[[], bool]) -> bool:
+    try:
+        state = read()
+    except Exception:
+        state = None
+    if not isinstance(state, bool):
+        fail("Could not determine iCloud authentication state.")
+    return state
+
+
 def ensure_authenticated(api: PyiCloudService, args: argparse.Namespace) -> dict[str, str] | None:
     """Returns a status dict if auth needs user action, else None.
 
     With --wait-code, holds this process (and the 2FA challenge) open, emits
     2fa_required, then reads the code from stdin and validates it in-process.
     """
-    try:
-        needs_2fa = api.requires_2fa
-    except Exception:
-        fail("Could not determine iCloud authentication state.")
-
-    if not needs_2fa:
-        try:
-            needs_2sa = api.requires_2sa
-        except Exception:
-            needs_2sa = False
-        if needs_2sa:
+    if not read_auth_state(lambda: api.requires_2fa):
+        if read_auth_state(lambda: api.requires_2sa):
             return {
                 "status": "error",
                 "error": (
@@ -224,11 +226,7 @@ def ensure_authenticated(api: PyiCloudService, args: argparse.Namespace) -> dict
                 "request a fresh code."
             ),
         }
-    try:
-        still_untrusted = api.requires_2fa
-    except Exception:
-        still_untrusted = False
-    if still_untrusted:
+    if read_auth_state(lambda: api.requires_2fa):
         return {
             "status": "2fa_failed",
             "message": (
