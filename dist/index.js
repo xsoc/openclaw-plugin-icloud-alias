@@ -88,6 +88,29 @@ function startHelper(command, args, config) {
         const final = new Promise((resolveFinal) => {
             finishFinal = resolveFinal;
         });
+        const fail = (message) => {
+            if (!settled) {
+                settled = true;
+                reject(new Error(message));
+            }
+            finishFinal(null);
+        };
+        let stopped = false;
+        const abort = () => {
+            if (stopped)
+                return;
+            stopped = true;
+            fail(helperFailure);
+            child.stdin.destroy();
+            try {
+                child.kill();
+            }
+            catch {
+                // The helper may have exited while the pipe was closing.
+            }
+        };
+        // Keep listening after cleanup: a queued pipe error can arrive after close.
+        child.stdin.on("error", abort);
         const handleLine = (line) => {
             const parsed = tryParse(line);
             if (!parsed)
@@ -95,7 +118,7 @@ function startHelper(command, args, config) {
             if (!settled) {
                 settled = true;
                 if (parsed.status === "2fa_required") {
-                    resolve({ result: parsed, pending: { child, final } });
+                    resolve({ result: parsed, pending: { child, final, abort } });
                 }
                 else {
                     resolve({ result: parsed });
@@ -119,22 +142,15 @@ function startHelper(command, args, config) {
             }
         });
         child.on("error", () => {
-            if (!settled) {
-                settled = true;
-                reject(new Error(startError));
-            }
-            finishFinal(null);
+            fail(startError);
         });
         child.on("close", () => {
+            stopped = true;
             if (buffer.trim()) {
                 handleLine(buffer.trim());
                 buffer = "";
             }
-            if (!settled) {
-                settled = true;
-                reject(new Error(helperFailure));
-            }
-            finishFinal(null);
+            fail(helperFailure);
         });
     });
 }
@@ -149,13 +165,7 @@ function killPendingForAccount(accountKey, exceptKey) {
         if (!key.startsWith(accountKey + "|") || key === exceptKey)
             continue;
         pendingByKey.delete(key);
-        try {
-            pending.child.stdin.end();
-            pending.child.kill();
-        }
-        catch {
-            // already gone
-        }
+        pending.abort();
     }
 }
 async function runHelper(command, args, config, verificationCode) {
@@ -170,8 +180,12 @@ async function runHelper(command, args, config, verificationCode) {
         const pending = pendingByKey.get(key);
         if (pending && pending.child.exitCode === null && pending.child.stdin.writable) {
             pendingByKey.delete(key);
-            pending.child.stdin.write(`${verificationCode}\n`);
-            pending.child.stdin.end();
+            try {
+                pending.child.stdin.end(`${verificationCode}\n`);
+            }
+            catch {
+                pending.abort();
+            }
             const result = await pending.final;
             if (!result) {
                 throw new Error("The iCloud sign-in session ended before the code was accepted. Call again to request a fresh code.");
