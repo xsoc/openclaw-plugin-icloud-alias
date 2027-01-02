@@ -207,9 +207,14 @@ class CreateLookup(unittest.TestCase):
         for outcome in ("failure", "no match", "match"):
             with self.subTest(outcome=outcome):
                 service = Service(outcome)
-                account = SimpleNamespace(requires_2fa=False, requires_2sa=False, hidemyemail=service)
+                account = SimpleNamespace(
+                    requires_2fa=False, requires_2sa=False, hidemyemail=service
+                )
                 helper.get_api = lambda account=account: account
-                with contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()) as err:
+                with (
+                    contextlib.redirect_stdout(io.StringIO()) as out,
+                    contextlib.redirect_stderr(io.StringIO()) as err,
+                ):
                     helper.cmd_create(args)
                 self.assertEqual(err.getvalue(), "")
                 self.assertEqual(service.reserved, [email])

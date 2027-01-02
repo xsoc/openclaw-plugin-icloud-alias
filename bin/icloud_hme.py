@@ -301,25 +301,24 @@ def cmd_create(args: argparse.Namespace) -> None:
         reservation = svc.reserve(email, label, note)
     except Exception:
         fail("iCloud could not reserve the generated Hide My Email address.")
-    alias = None
+    result: dict[str, object] = {
+        "status": "created",
+        "email": email,
+        "label": label,
+        "note": note,
+        "alias": None,
+        "reservation": reservation,
+    }
     try:
         for item in svc:
             if item.get("hme") == email:
-                alias = item
+                result["alias"] = item
                 break
     except Exception:
-        pass
-    emit(
-        {
-            "status": "created",
-            "email": email,
-            "label": label,
-            "note": note,
-            "alias": alias,
-            "reservation": reservation,
-        }
-    )
-
+        result["message"] = (
+            "The address was reserved, but the alias details could not be retrieved."
+        )
+    emit(result)
 
 def cmd_delete(args: argparse.Namespace) -> None:
     api = get_api()

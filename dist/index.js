@@ -66,6 +66,7 @@ function tryParse(value) {
         return null;
     }
 }
+const lookupWarning = "The address was reserved, but the alias details could not be retrieved.";
 const helperFailure = "iCloud helper failed.";
 function startHelper(command, args, config) {
     return new Promise((resolve, reject) => {
@@ -253,6 +254,7 @@ export default defineToolPlugin({
                         label: result.label,
                         note: result.note,
                         alias: summarizeAlias(result.alias),
+                        ...(result.message === lookupWarning ? { message: lookupWarning } : {}),
                     };
                 }
                 return result;

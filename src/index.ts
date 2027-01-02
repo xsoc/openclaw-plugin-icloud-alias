@@ -91,6 +91,7 @@ function tryParse(value: string | undefined | null): HelperResult | null {
 
 type StartResult = { result: HelperResult; pending?: PendingAuth };
 
+const lookupWarning = "The address was reserved, but the alias details could not be retrieved.";
 const helperFailure = "iCloud helper failed.";
 
 function startHelper(command: string, args: string[], config: AliasConfig): Promise<StartResult> {
@@ -291,6 +292,7 @@ export default defineToolPlugin({
             label: result.label,
             note: result.note,
             alias: summarizeAlias(result.alias),
+            ...(result.message === lookupWarning ? { message: lookupWarning } : {}),
           };
         }
         return result;
