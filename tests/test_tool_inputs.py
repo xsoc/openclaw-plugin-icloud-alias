@@ -7,7 +7,8 @@ import io
 import json
 import sys
 import unittest
-from collections.abc import Iterator
+from argparse import Namespace
+from collections.abc import Callable, Iterator
 from types import SimpleNamespace
 
 sys.path.insert(0, "bin")
@@ -200,12 +201,19 @@ class CreateService:
             yield record
 
 
-class CreateLookup(unittest.TestCase):
+class MutationCommand(unittest.TestCase):
+    argv: list[str]
+
     def setUp(self) -> None:
         self.addCleanup(setattr, helper, "get_api", helper.get_api)
-        self.args = helper.build_parser().parse_args(["create"])
+        self.args = helper.build_parser().parse_args(self.argv)
 
-    def create(self, service: CreateService, *, error: bool = False) -> dict[str, object]:
+    def run_command(
+        self,
+        command: Callable[[Namespace], None],
+        service: CreateService | DeleteService,
+        error: bool,
+    ) -> dict[str, object]:
         helper.get_api = lambda: SimpleNamespace(
             requires_2fa=False, requires_2sa=False, hidemyemail=service
         )
@@ -215,13 +223,21 @@ class CreateLookup(unittest.TestCase):
         ):
             if error:
                 with self.assertRaises(SystemExit) as exit_status:
-                    helper.cmd_create(self.args)
+                    command(self.args)
                 self.assertEqual(exit_status.exception.code, 1)
             else:
-                helper.cmd_create(self.args)
+                command(self.args)
         self.assertEqual(err.getvalue(), "")
-        self.assertEqual(service.lookups, 0 if error else 1)
         return json.loads(out.getvalue())
+
+
+class CreateLookup(MutationCommand):
+    argv = ["create"]
+
+    def create(self, service: CreateService, *, error: bool = False) -> dict[str, object]:
+        result = self.run_command(helper.cmd_create, service, error)
+        self.assertEqual(service.lookups, 0 if error else 1)
+        return result
 
     def test_post_create_lookup(self) -> None:
         email = CreateService.email
@@ -348,42 +364,38 @@ class DeleteService(list[dict[str, object]]):
         return self.response
 
 
-class DeleteResult(unittest.TestCase):
-    def setUp(self) -> None:
-        self.addCleanup(setattr, helper, "get_api", helper.get_api)
-        self.args = helper.build_parser().parse_args(["delete", "--alias", "fixture"])
+class DeleteResult(MutationCommand):
+    argv = ["delete", "--alias", "fixture"]
 
     def delete(self, service: DeleteService, *, error: bool = False) -> dict[str, object]:
-        helper.get_api = lambda: SimpleNamespace(
-            requires_2fa=False, requires_2sa=False, hidemyemail=service
+        return self.run_command(helper.cmd_delete, service, error)
+
+    def check_confirmed(self, payload: object, email: str | None) -> None:
+        service = DeleteService(payload)
+        self.assertEqual(
+            self.delete(service),
+            {
+                "status": "deleted",
+                "anonymousId": "fixture",
+                "email": email,
+                "result": {"anonymousId": "fixture"},
+            },
         )
-        with (
-            contextlib.redirect_stdout(io.StringIO()) as out,
-            contextlib.redirect_stderr(io.StringIO()) as err,
-        ):
-            if error:
-                with self.assertRaises(SystemExit) as exit_status:
-                    helper.cmd_delete(self.args)
-                self.assertEqual(exit_status.exception.code, 1)
-            else:
-                helper.cmd_delete(self.args)
-        self.assertEqual(err.getvalue(), "")
-        return json.loads(out.getvalue())
+        self.assertEqual(service.calls, ["fixture"])
 
     def test_confirmed_delete(self) -> None:
         for alias, email in (("fixture", None), (DeleteService.email.upper(), DeleteService.email)):
             self.args.alias = alias
-            service = DeleteService({"anonymousId": "fixture", "private": "discard"})
-            self.assertEqual(
-                self.delete(service),
-                {
-                    "status": "deleted",
-                    "anonymousId": "fixture",
-                    "email": email,
-                    "result": {"anonymousId": "fixture"},
-                },
-            )
-            self.assertEqual(service.calls, ["fixture"])
+            self.check_confirmed({"anonymousId": "fixture", "private": "discard"}, email)
+
+    def test_id_only_delete_result_fields(self) -> None:
+        for field, invalid, valid in (
+            ("hme", "missing-at", DeleteService.email),
+            ("success", 1, True),
+        ):
+            with self.subTest(field=field):
+                self.check_unconfirmed({"anonymousId": "fixture", field: invalid})
+                self.check_confirmed({"anonymousId": "fixture", field: valid}, None)
 
     def check_unconfirmed(self, payload: object) -> None:
         service = DeleteService(payload)
