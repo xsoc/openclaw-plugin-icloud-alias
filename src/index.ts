@@ -73,7 +73,18 @@ type PendingAuth = {
 const pendingByKey = new Map<string, PendingAuth>();
 
 function helperEnv(config: AliasConfig): NodeJS.ProcessEnv {
-  const env: NodeJS.ProcessEnv = { ...process.env };
+  // The gateway also holds credentials for unrelated services.
+  const env: NodeJS.ProcessEnv = Object.create(null);
+  for (const key of [
+    "PATH",
+    "HOME",
+    "OPENCLAW_ICLOUD_ALIAS_HOME",
+    "OPENCLAW_ICLOUD_ALIAS_VENV",
+    "OPENCLAW_ICLOUD_ALIAS_PYTHON",
+  ]) {
+    const value = process.env[key];
+    if (value !== undefined) env[key] = value;
+  }
   env.ICLOUD_APPLE_ID = config.appleId ?? "";
   env.ICLOUD_PASSWORD = config.password ?? "";
   env.ICLOUD_CHINA_MAINLAND = config.chinaMainland ? "1" : "0";

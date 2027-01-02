@@ -29,13 +29,17 @@ original arguments. The Python readers below are in `bin/icloud_hme.py`.
 
 ## Process and filesystem inputs
 
-The child inherits the parent environment except for the three ICLOUD values
-overwritten from config. Direct launcher calls can supply those values too.
-The launcher evidence below refers to `src/launcher.test.ts` (fresh setup only).
+The plugin forwards only PATH, HOME and the three OPENCLAW_ICLOUD_ALIAS path
+overrides below. It sets all three ICLOUD variables from config, never from
+ambient account settings. Direct launcher calls supply their own environment.
+The launcher unexports account settings and the session override until the
+final Python exec. It passes only PATH to venv creation and pip installation.
+See `src/diagnostics.test.ts` (spawn), `src/setup-env.test.ts` (setup environment)
+and `src/launcher.test.ts` (launcher behavior).
 
 | Input | Source | Reader (file:function) | Checks and failure handling | Tests / fuzz evidence |
 | --- | --- | --- | --- | --- |
-| Inherited environment including PATH | Host process | `src/index.ts:helperEnv`, `bin/icloud-hme:make_venv` | No allowlist; shell and subprocesses inherit lookup and installation settings. Missing Python candidates skipped; no usable candidate exits 1. | Launcher: isolated PATH only |
+| PATH | Host process | `src/index.ts:helperEnv`, `bin/icloud-hme:make_venv` | Used for executable lookup; no trusted-path check. Missing Python candidates skipped; no usable candidate exits 1. | Spawn allowlist and setup environment; launcher: isolated PATH |
 | `OPENCLAW_ICLOUD_ALIAS_PYTHON` | Environment | `bin/icloud-hme:make_venv` | Nonempty override tried first via command lookup; no trusted-path check. Requires successful venv creation and executable Python; tries fallbacks on failure. | Launcher: fake interpreter |
 | `OPENCLAW_ICLOUD_ALIAS_VENV` and existing venv | Environment and local files | `bin/icloud-hme:top level`, `make_venv` | Defaults to plugin .venv. Trusts executable bin/python without confinement, ownership or package checks. Otherwise requires a newly created private directory; cleans failed attempts in place. | Launcher: fresh path with spaces, fallback, failure and existing directory |
 | Requirements and packages | Plugin requirements.txt and pip sources | `bin/icloud-hme:top level` | Fresh setup runs pip with the pinned requirements file. Resolution delegated to pip without hash checks; install failure exits and removes the newly created venv. | Launcher: pin, pip argv and install failure |
@@ -88,7 +92,7 @@ failure branches. Check test assertions separately from schema declarations.
 | Source inspected | Comparison result |
 | --- | --- |
 | `openclaw.plugin.json` and `src/index.ts:227–325` | Both declare the same three config keys and four tools. The handlers take six distinct parameters: the shared code, two create fields, one delete field and two list fields. All have rows; the list handler clamps the limit but the CLI accepts negative integers. |
-| `src/index.ts:34–46,60–148,163–209` and `bin/icloud-hme:5–31` | Matched inherited environment, three overrides, interpreter and venv selection, pip inputs and quoted argv. Traced stdout, stderr and close handling separately: invalid JSON is skipped, whereas closing without a parsed result rejects. |
+| `src/index.ts:34–46,60–148,163–209` and `bin/icloud-hme:5–31` | Matched environment allowlist, setup isolation, interpreter and venv selection, pip inputs and quoted argv. Traced stdout, stderr and close handling separately: invalid JSON is skipped, whereas closing without a parsed result rejects. |
 | `bin/icloud_hme.py:34–97,319–347` | Matched home selection, cookie directory and sign-in variables, subcommands and flags. The cache is passed to the library, not validated locally. The stdin timeout covers readiness, not line length or completion. |
 | `bin/icloud_hme.py:42–85,98–317` | Traced sign-in, challenge, validation, service lookup, count, record iteration, generation, reservation and deletion to the response rows. Invalid generated addresses fail; reserve and delete require a confirmed ID. |
 | `src/index.test.ts`, `src/launcher.test.ts`, `src/gate.test.ts` | Assertions cover tool names, simulated fresh installation and gate inputs respectively. None exercises a live handler challenge, cached session or service response; no runtime fuzz harness was found. |
