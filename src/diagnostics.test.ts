@@ -27,6 +27,7 @@ function start(args: { verificationCode?: string } = {}) {
     stderr: new PassThrough(),
     stdin: new PassThrough(),
     exitCode: null,
+    kill: vi.fn(),
   });
   vi.mocked(spawn).mockReturnValueOnce(child as unknown as ReturnType<typeof spawn>);
   const result = status.execute(args, { appleId: "fixture" });
@@ -135,4 +136,37 @@ it.each([
   fresh.child.stdout.end('{"status":"ready","aliasCount":2}');
   fresh.child.emit("close", 0);
   await expect(fresh.result).resolves.toEqual({ status: "ready", aliasCount: 2 });
+});
+
+it("handles a broken stdin before the first helper reply", async () => {
+  const { child, result } = start();
+  child.stdin.emit("error", new Error("fixture-detail"));
+  await expect(result).rejects.toEqual(new Error("iCloud helper failed."));
+  expect(child.kill).toHaveBeenCalledOnce();
+  child.emit("close", 1);
+});
+
+it.each(["throw", "EPIPE"])("fails safely when writable stdin breaks during submission (%s)", async (mode) => {
+  vi.mocked(spawn).mockClear();
+  const { child, result } = start();
+  child.stdout.write('{"status":"2fa_required"}\n');
+  await expect(result).resolves.toEqual({ status: "2fa_required" });
+
+  const failure = new Error("fixture-detail");
+  if (mode === "throw") {
+    vi.spyOn(child.stdin, "end").mockImplementationOnce(() => { throw failure; });
+  }
+  const completion = status.execute({ verificationCode: "123456" }, { appleId: "fixture" });
+  if (mode === "EPIPE") {
+    expect(child.stdin.read().toString()).toBe("123456\n");
+    await Promise.resolve();
+    child.stdin.emit("error", Object.assign(failure, { code: "EPIPE" }));
+  }
+  await expect(completion).rejects.toEqual(new Error(
+    "The iCloud sign-in session ended before the code was accepted. Call again to request a fresh code.",
+  ));
+  expect(child.kill).toHaveBeenCalledOnce();
+  expect(spawn).toHaveBeenCalledOnce();
+  child.emit("close", 1);
+  child.stdin.emit("error", failure);
 });
