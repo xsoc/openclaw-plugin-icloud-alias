@@ -77,6 +77,18 @@ it.each([
   expect(spawn).toHaveBeenCalledWith(expect.any(String), [command, ...args, "--wait-code"], expect.anything());
 });
 
+it("reports only the fixed post-create lookup warning and preserves the reserved address", async () => {
+  const warning = "The address was reserved, but the alias details could not be retrieved.";
+  const created = { status: "created", email: "alias@example.invalid", label: "fixture", note: "", alias: null };
+  for (const message of [warning, undefined, "private fixture"]) {
+    const child = fakeChild();
+    const result = tools.create.execute({}, config);
+    child.stdout.end(JSON.stringify({ ...created, message }) + "\n");
+    child.emit("close", 0);
+    await expect(result).resolves.toStrictEqual(message === warning ? { ...created, message: warning } : created);
+  }
+});
+
 it("rejects invalid retries without writing to or consuming the live challenge", async () => {
   const child = fakeChild();
   const call = (args: object) => tools.create.execute(args, config);

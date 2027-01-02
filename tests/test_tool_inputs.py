@@ -4,8 +4,11 @@ from __future__ import annotations
 
 import contextlib
 import io
+import json
 import sys
 import unittest
+from collections.abc import Iterator
+from types import SimpleNamespace
 
 sys.path.insert(0, "bin")
 import icloud_hme as helper
@@ -171,6 +174,50 @@ class AuthState(unittest.TestCase):
                 self.assertEqual(account.validated, initial)
                 pending = helper.ensure_authenticated(FakeAccount(initial, True), args)
                 self.assertEqual(pending["status"], "2fa_failed" if initial else "error")
+
+
+
+class CreateLookup(unittest.TestCase):
+    def test_post_create_lookup(self) -> None:
+        email = "alias@example.invalid"
+        match = {"hme": email, "anonymousId": "fixture"}
+        warning = "The address was reserved, but the alias details could not be retrieved."
+        self.addCleanup(setattr, helper, "get_api", helper.get_api)
+        args = helper.build_parser().parse_args(["create"])
+
+        class Service:
+            def __init__(self, outcome: str) -> None:
+                self.outcome = outcome
+                self.reserved: list[str] = []
+
+            def generate(self) -> str:
+                return email
+
+            def reserve(self, address: str, label: str, note: str) -> bool:
+                self.reserved.append(address)
+                return True
+
+            def __iter__(self) -> Iterator[dict[str, str]]:
+                yield {"hme": "other@example.invalid"}
+                if self.outcome == "failure":
+                    raise RuntimeError("private fixture")
+                if self.outcome == "match":
+                    yield match
+
+        for outcome in ("failure", "no match", "match"):
+            with self.subTest(outcome=outcome):
+                service = Service(outcome)
+                account = SimpleNamespace(requires_2fa=False, requires_2sa=False, hidemyemail=service)
+                helper.get_api = lambda account=account: account
+                with contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()) as err:
+                    helper.cmd_create(args)
+                self.assertEqual(err.getvalue(), "")
+                self.assertEqual(service.reserved, [email])
+                self.assertEqual(json.loads(out.getvalue()), {
+                    "status": "created", "email": email, "label": args.label, "note": args.note,
+                    "alias": match if outcome == "match" else None, "reservation": True,
+                    **({"message": warning} if outcome == "failure" else {}),
+                })
 
 
 if __name__ == "__main__":
