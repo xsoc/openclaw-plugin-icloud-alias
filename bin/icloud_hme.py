@@ -291,18 +291,26 @@ def valid_address(value: object) -> bool:
     )
 
 
-def confirmed_id(reservation: object, email: str) -> str | None:
-    # pyicloud's CLI requires a nonempty anonymousId from reserve, not a truthy result.
-    if not isinstance(reservation, dict) or reservation.get("hme", email) != email:
+def valid_id(ident: object) -> bool:
+    return (
+        isinstance(ident, str)
+        and len(ident) <= LIMITS["alias"]
+        and re.fullmatch(ALIAS_PART, ident) is not None
+    )
+
+
+def confirmed_id(result: object, email: str | None) -> str | None:
+    # pyicloud's CLI requires a nonempty anonymousId for both reserve and delete.
+    if not isinstance(result, dict):
         return None
-    ident = reservation.get("anonymousId")
-    if (
-        not isinstance(ident, str)
-        or len(ident) > LIMITS["alias"]
-        or not re.fullmatch(ALIAS_PART, ident)
-    ):
+    if result.get("success", True) is not True or result.get("error") is not None:
         return None
-    return ident
+    if "hme" in result:
+        address = result["hme"]
+        if not valid_address(address) or (email is not None and address != email):
+            return None
+    ident = result.get("anonymousId")
+    return ident if valid_id(ident) else None
 
 
 def lookup_created_alias(
@@ -399,13 +407,22 @@ def cmd_delete(args: argparse.Namespace) -> None:
         if not found:
             fail("No matching Hide My Email alias found.")
         anonymous_id = found.get("anonymousId") or found.get("anonymous_id") or ""
-        if not anonymous_id:
+        if not valid_id(anonymous_id):
             fail("iCloud did not report an id for the requested alias.")
     try:
         result = svc.delete(anonymous_id)
     except Exception:
         fail("Could not delete the Hide My Email alias.")
-    emit({"status": "deleted", "anonymousId": anonymous_id, "email": email, "result": result})
+    if confirmed_id(result, email) != anonymous_id:
+        fail("iCloud could not confirm the Hide My Email deletion.")
+    emit(
+        {
+            "status": "deleted",
+            "anonymousId": anonymous_id,
+            "email": email,
+            "result": {"anonymousId": anonymous_id},
+        }
+    )
 
 
 def build_parser() -> argparse.ArgumentParser:

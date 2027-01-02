@@ -396,8 +396,16 @@ class DeleteResult(unittest.TestCase):
     def test_unconfirmed_delete(self) -> None:
         self.args.alias = DeleteService.email
         for payload in (
-            None, False, True, [], {}, {"error": "private"}, {"success": True},
-            {"anonymousId": ""}, {"anonymousId": 1}, {"anonymousId": "other"},
+            None,
+            False,
+            True,
+            [],
+            {},
+            {"error": "private"},
+            {"success": True},
+            {"anonymousId": ""},
+            {"anonymousId": 1},
+            {"anonymousId": "other"},
             {"anonymousId": "fixture", "success": False},
             {"anonymousId": "fixture", "error": "private"},
             {"anonymousId": "fixture", "hme": "other@example.invalid"},
