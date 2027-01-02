@@ -257,8 +257,8 @@ def cmd_status(args: argparse.Namespace) -> None:
     if pending:
         emit(pending)
         return
+    svc = get_hme(api)
     try:
-        svc = api.hidemyemail
         count = len(svc)
     except Exception:
         fail("Hide My Email is not available.")
