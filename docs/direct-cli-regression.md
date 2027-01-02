@@ -55,8 +55,8 @@ Prefix each timed command with `taskpolicy -c background nice -n 10`.
    exec /usr/bin/python3 "$@"
    ```
 
-   The delay alone exceeds the old budget. With the new wrapper the
-   delayed run passed in 10.722 s, including all 16 tests (Python exit 0).
+   The delay alone exceeds the old budget. Check that the delayed
+   suite finishes successfully within the new budget.
 3. In separate probes replace the script body with `exit 7`,
    `echo unexpected` or `exec /bin/sleep 300`. All must fail: nonzero
    status, unexpected stdout, and child termination at the deadline.

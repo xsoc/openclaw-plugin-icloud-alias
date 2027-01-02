@@ -130,6 +130,7 @@ it.each([
 // This case runs the entire Python suite, including generated cases. Give the
 // child its own deadline so a hang is terminated before Vitest times out.
 const pythonDeadlineMs = 120_000;
+const reportingAllowanceMs = 10_000;
 
 it("validates direct CLI options and bounded stdin with no service or session", async () => {
   const { stdout } = await promisify(execFile)("python3", [
@@ -139,4 +140,4 @@ it("validates direct CLI options and bounded stdin with no service or session", 
     timeout: pythonDeadlineMs, killSignal: "SIGKILL",
   });
   expect(stdout).toBe("");
-}, pythonDeadlineMs + 10_000);
+}, pythonDeadlineMs + reportingAllowanceMs);
