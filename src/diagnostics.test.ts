@@ -170,3 +170,19 @@ it.each(["throw", "EPIPE"])("fails safely when writable stdin breaks during subm
   child.emit("close", 1);
   child.stdin.emit("error", failure);
 });
+
+it("does not send a code to a helper whose stdin failed while waiting", async () => {
+  const { child, result } = start();
+  child.stdout.write('{"status":"2fa_required"}\n');
+  await expect(result).resolves.toEqual({ status: "2fa_required" });
+  child.stdin.emit("error", new Error("fixture-detail"));
+  expect(child.kill).toHaveBeenCalledOnce();
+
+  const fresh = start({ verificationCode: "123456" });
+  expect(child.stdin.read()).toBeNull();
+  expect(fresh.child.stdin.read()).toBeNull();
+  child.emit("close", 1);
+  fresh.child.stdout.end('{"status":"ready"}');
+  fresh.child.emit("close", 0);
+  await expect(fresh.result).resolves.toEqual({ status: "ready" });
+});
