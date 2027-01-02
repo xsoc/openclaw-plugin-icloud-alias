@@ -1,4 +1,4 @@
-"""Offline contract tests for the helper's command-line and stdin readers."""
+"""Offline contract tests for helper inputs and authentication checks."""
 
 from __future__ import annotations
 
@@ -106,6 +106,71 @@ class ToolInputs(unittest.TestCase):
                         parser.parse_args([command, f"--{name}={value}"])
                 with self.assertRaises(SystemExit):
                     self.read_code(str(i) + pad + "x\n")
+
+
+class FakeAccount:
+    def __init__(self, *states: bool | None | Exception) -> None:
+        self.states = iter(states)
+        self.validated = False
+        self.service_accessed = False
+
+    def read_state(self) -> bool | None:
+        state = next(self.states)
+        if isinstance(state, Exception):
+            raise state
+        return state
+
+    requires_2fa = property(read_state)
+    requires_2sa = property(read_state)
+
+    def validate_2fa_code(self, code: str) -> bool:
+        self.validated = code == "012345"
+        return self.validated
+
+    @property
+    def hidemyemail(self) -> list[object]:
+        self.service_accessed = True
+        return []
+
+
+class AuthState(unittest.TestCase):
+    def test_unreadable_state_stops_before_service_access(self) -> None:
+        self.addCleanup(setattr, helper, "get_api", helper.get_api)
+        args = helper.build_parser().parse_args(["status", "--code=012345"])
+        for failure in (RuntimeError("private fixture"), None):
+            for stage, states in (
+                ("initial 2FA", (failure, False)),
+                ("legacy 2SA", (False, failure)),
+                ("after code", (True, failure)),
+            ):
+                with self.subTest(stage=stage, failure=type(failure).__name__):
+                    account = FakeAccount(*states)
+                    helper.get_api = lambda account=account: account
+                    with (
+                        contextlib.redirect_stdout(io.StringIO()) as output,
+                        contextlib.redirect_stderr(io.StringIO()) as error,
+                        self.assertRaises(SystemExit) as result,
+                    ):
+                        helper.cmd_status(args)
+                    self.assertEqual(result.exception.code, 1)
+                    self.assertFalse(account.service_accessed)
+                    self.assertEqual(account.validated, stage == "after code")
+                    self.assertEqual(error.getvalue(), "")
+                    self.assertEqual(
+                        output.getvalue(),
+                        '{"status": "error", "error": '
+                        '"Could not determine iCloud authentication state."}\n',
+                    )
+
+    def test_known_state(self) -> None:
+        args = helper.build_parser().parse_args(["status", "--code=012345"])
+        for initial in (False, True):
+            with self.subTest(initial=initial):
+                account = FakeAccount(initial, False)
+                self.assertIsNone(helper.ensure_authenticated(account, args))
+                self.assertEqual(account.validated, initial)
+                pending = helper.ensure_authenticated(FakeAccount(initial, True), args)
+                self.assertEqual(pending["status"], "2fa_failed" if initial else "error")
 
 
 if __name__ == "__main__":
