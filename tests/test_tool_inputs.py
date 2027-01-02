@@ -176,7 +176,6 @@ class AuthState(unittest.TestCase):
                 self.assertEqual(pending["status"], "2fa_failed" if initial else "error")
 
 
-
 class CreateLookup(unittest.TestCase):
     def test_post_create_lookup(self) -> None:
         email = "alias@example.invalid"
@@ -218,11 +217,18 @@ class CreateLookup(unittest.TestCase):
                     helper.cmd_create(args)
                 self.assertEqual(err.getvalue(), "")
                 self.assertEqual(service.reserved, [email])
-                self.assertEqual(json.loads(out.getvalue()), {
-                    "status": "created", "email": email, "label": args.label, "note": args.note,
-                    "alias": match if outcome == "match" else None, "reservation": True,
-                    **({"message": warning} if outcome == "failure" else {}),
-                })
+                self.assertEqual(
+                    json.loads(out.getvalue()),
+                    {
+                        "status": "created",
+                        "email": email,
+                        "label": args.label,
+                        "note": args.note,
+                        "alias": match if outcome == "match" else None,
+                        "reservation": True,
+                        **({"message": warning} if outcome == "failure" else {}),
+                    },
+                )
 
 
 if __name__ == "__main__":

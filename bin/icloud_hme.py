@@ -320,6 +320,7 @@ def cmd_create(args: argparse.Namespace) -> None:
         )
     emit(result)
 
+
 def cmd_delete(args: argparse.Namespace) -> None:
     api = get_api()
     pending = ensure_authenticated(api, args)
