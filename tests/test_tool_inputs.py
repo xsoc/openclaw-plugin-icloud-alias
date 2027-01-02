@@ -115,19 +115,27 @@ class ToolInputs(unittest.TestCase):
 class FakeAccount:
     def __init__(self, *states: bool | None | Exception) -> None:
         self.states = iter(states)
+        self.events: list[str] = []
         self.validated = False
         self.service_accessed = False
 
-    def read_state(self) -> bool | None:
+    def read_state(self, name: str) -> bool | None:
+        self.events.append(name)
         state = next(self.states)
         if isinstance(state, Exception):
             raise state
         return state
 
-    requires_2fa = property(read_state)
-    requires_2sa = property(read_state)
+    @property
+    def requires_2fa(self) -> bool | None:
+        return self.read_state("2fa")
+
+    @property
+    def requires_2sa(self) -> bool | None:
+        return self.read_state("2sa")
 
     def validate_2fa_code(self, code: str) -> bool:
+        self.events.append("validate")
         self.validated = code == "012345"
         return self.validated
 
@@ -142,10 +150,10 @@ class AuthState(unittest.TestCase):
         self.addCleanup(setattr, helper, "get_api", helper.get_api)
         args = helper.build_parser().parse_args(["status", "--code=012345"])
         for failure in (RuntimeError("private fixture"), None):
-            for stage, states in (
-                ("initial 2FA", (failure, False)),
-                ("legacy 2SA", (False, failure)),
-                ("after code", (True, failure)),
+            for stage, states, expected in (
+                ("initial 2FA", (failure, False), ["2fa"]),
+                ("legacy 2SA", (False, failure), ["2fa", "2sa"]),
+                ("after code", (True, failure), ["2fa", "validate", "2fa"]),
             ):
                 with self.subTest(stage=stage, failure=type(failure).__name__):
                     account = FakeAccount(*states)
@@ -157,6 +165,7 @@ class AuthState(unittest.TestCase):
                     ):
                         helper.cmd_status(args)
                     self.assertEqual(result.exception.code, 1)
+                    self.assertEqual(account.events, expected)
                     self.assertFalse(account.service_accessed)
                     self.assertEqual(account.validated, stage == "after code")
                     self.assertEqual(error.getvalue(), "")
@@ -170,10 +179,14 @@ class AuthState(unittest.TestCase):
         args = helper.build_parser().parse_args(["status", "--code=012345"])
         for initial in (False, True):
             with self.subTest(initial=initial):
+                expected = ["2fa", "validate", "2fa"] if initial else ["2fa", "2sa"]
                 account = FakeAccount(initial, False)
                 self.assertIsNone(helper.ensure_authenticated(account, args))
                 self.assertEqual(account.validated, initial)
-                pending = helper.ensure_authenticated(FakeAccount(initial, True), args)
+                self.assertEqual(account.events, expected)
+                pending_account = FakeAccount(initial, True)
+                pending = helper.ensure_authenticated(pending_account, args)
+                self.assertEqual(pending_account.events, expected)
                 self.assertEqual(pending["status"], "2fa_failed" if initial else "error")
 
 
